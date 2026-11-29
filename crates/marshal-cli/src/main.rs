@@ -197,7 +197,7 @@ enum OauthCommand {
         #[arg(long)]
         open: bool,
         /// Give up if the flow is not completed in this long.
-        #[arg(long, default_value = "5m", value_parser = humantime::parse_duration)]
+        #[arg(long, default_value = "5m", value_parser = marshal_config::duration::parse_duration)]
         timeout: std::time::Duration,
 
         /// Bootstrap: start an intercepting proxy and wait for somebody else's login.
@@ -2280,7 +2280,7 @@ async fn login_authorization_code(
         tokio::time::timeout(timeout, await_callback(listener)).await.map_err(|_| {
             anyhow::anyhow!(
                 "timed out after {} waiting for the redirect",
-                humantime::format_duration(timeout)
+                marshal_config::duration::format_duration(timeout)
             )
         })??;
 
@@ -3043,7 +3043,7 @@ enum SecretSourceSpec {
     },
     File {
         path: String,
-        #[serde(default, with = "humantime_serde")]
+        #[serde(default, with = "marshal_config::duration::option")]
         ttl: Option<std::time::Duration>,
         #[serde(default)]
         json_key: Option<String>,
@@ -3096,11 +3096,11 @@ struct Oauth2Spec {
     extra_params: std::collections::BTreeMap<String, String>,
     /// Subtracted from the provider's stated lifetime so a token cannot expire in flight.
     /// Defaults to 60s.
-    #[serde(default, with = "humantime_serde")]
+    #[serde(default, with = "marshal_config::duration::option")]
     expiry_skew: Option<std::time::Duration>,
     /// How long any single call to the provider may take. Defaults to 10s. Minting happens on
     /// the request path, so an unbounded call would hang a proxied request indefinitely.
-    #[serde(default, with = "humantime_serde")]
+    #[serde(default, with = "marshal_config::duration::option")]
     timeout: Option<std::time::Duration>,
     /// Where `marshal secrets oauth login` sends the browser. `authorization_code` only.
     #[serde(default)]
@@ -3135,7 +3135,7 @@ struct Oauth2Spec {
     #[serde(default)]
     assertion_audience: Option<String>,
     /// How long an assertion is valid. Defaults to 5m — it is used once, immediately.
-    #[serde(default, with = "humantime_serde")]
+    #[serde(default, with = "marshal_config::duration::option")]
     assertion_lifetime: Option<std::time::Duration>,
     /// Whether marshal takes over an authorization flow the *agent* starts. `off` by default:
     /// this rewrites requests the agent made and answers requests it sent, which is a much
@@ -3522,7 +3522,7 @@ request_transforms:
     }
 
     fn profile(yaml: &str) -> marshal_config::model::Profile {
-        serde_yaml_ng::from_str(yaml).expect("test profile parses")
+        marshal_config::from_yaml(yaml).expect("test profile parses")
     }
 
     #[test]

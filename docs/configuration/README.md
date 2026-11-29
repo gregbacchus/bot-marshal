@@ -1,7 +1,10 @@
 # Configuration
 
 The config file is YAML. `marshal config check` validates it and is worth running before
-every restart.
+every restart. Each file must contain one YAML document. Duplicate mapping keys are rejected,
+including inside arbitrary values such as MCP argument constraints. Remove duplicates rather
+than relying on the last value to win. The `<<` key is not expanded as a YAML merge. YAML parse
+errors report the file and, when available, the line and column without echoing input values.
 
 * [Profiles](profiles.md) — the unit of policy; embedded vs named, warn mode.
 * [Policy layers](policy-layers.md) — `denylist`, `allowlist`, `rules`, `dlp`, `mcp`, `judge`.
@@ -20,6 +23,19 @@ field. When migrating older chat configs, rename `provider.type` to `provider.di
 For old native providers, set `dialect: system_one` and supply the service origin explicitly
 through `base_url`. If migrating from a mechanism-plus-dialect config, remove `type` and
 keep `dialect`. There are no legacy provider aliases.
+
+## Durations
+
+Duration fields accept Jiff's friendly syntax, such as `15m`, `1h 30m`, and `1.5h`,
+including bare `0`, or ISO 8601 durations such as `PT1H30M` and `P1DT2H`. They represent
+nonnegative elapsed time, not calendar arithmetic: a day is 24 hours, a week seven days,
+a month 30.44 days, and a year 365.25 days. Invalid, negative, and out-of-range durations
+are rejected. Jiff imposes bounds on individual units as well as the total.
+
+When migrating from the earlier duration parser, use `1month` instead of `1M`; fractional
+calendar units such as `0.5day` and `0.5month`, and repeated units such as `1s 1s` or
+`1minute 2minutes`, are no longer accepted. Write `12h`, `365h 16m 48s`, `2s`, and `3m`
+respectively. Other accepted syntax may also differ from the previous parser.
 
 ## Where the config lives
 

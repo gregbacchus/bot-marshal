@@ -95,7 +95,7 @@ pub fn requested_for(config_path: &Path) -> Requested {
     let Ok(text) = std::fs::read_to_string(config_path) else {
         return Requested::Disabled;
     };
-    match serde_yaml_ng::from_str::<JustEnvFile>(&text) {
+    match crate::from_yaml::<JustEnvFile>(&text) {
         Ok(base) => requested(config_path, base.env_file.as_ref()),
         Err(_) => Requested::Disabled,
     }

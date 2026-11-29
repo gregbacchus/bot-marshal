@@ -71,7 +71,7 @@ Either way, what is kept is the **refresh token**, written under
 [`state_dir`](configuration/README.md#state_dir) at mode `0600`. The access token is
 short-lived and re-minted on demand; it is never written down.
 
-`--timeout` (default `5m`) bounds the wait. For `device_code` the provider's own expiry also
+`--timeout` (default `5m`) bounds the wait; it accepts the [duration syntax](configuration/README.md#durations), including ISO 8601 (for example, `PT5M`). For `device_code` the provider's own expiry also
 applies, whichever is shorter.
 
 ```bash

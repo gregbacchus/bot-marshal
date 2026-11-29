@@ -13,7 +13,7 @@ use marshal_core::{
 use marshal_policy::{build_chain, build_request_transforms, build_response_transforms};
 
 fn cfg(yaml: &str) -> Config {
-    serde_yaml_ng::from_str(yaml).expect("test config parses")
+    marshal_config::from_yaml(yaml).expect("test config parses")
 }
 
 fn request(host: &str) -> RequestContext {

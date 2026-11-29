@@ -39,8 +39,6 @@ rustls.workspace = true
 marshal-audit.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-humantime.workspace = true
-humantime-serde.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
@@ -50,9 +48,6 @@ tracing-subscriber.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 tracing-journald.workspace = true
 syslog.workspace = true
-
-[dev-dependencies]
-serde_yaml_ng.workspace = true
 
 [[bin]]
 name = "marshal"

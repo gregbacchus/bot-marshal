@@ -166,7 +166,7 @@ request_transforms:
 | field | default | meaning |
 |---|---|---|
 | `path` | required | file to read; leading `~/` expands against marshal's `$HOME` |
-| `ttl` | `5m` | how long a read value is cached; a later request rereads after expiry |
+| `ttl` | `5m` | how long a read value is cached; a later request rereads after expiry. See [duration syntax](README.md#durations) |
 | `json_key` | unset | a top-level JSON key whose value must be a string |
 
 Without `json_key`, surrounding whitespace is trimmed from the file's text. With it, the

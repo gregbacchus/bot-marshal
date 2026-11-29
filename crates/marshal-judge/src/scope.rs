@@ -40,7 +40,7 @@ mod tests {
     use super::*;
 
     fn scope(yaml: &str) -> Vec<CompiledScope> {
-        let raw: Vec<JudgeScope> = serde_yaml_ng::from_str(yaml).unwrap();
+        let raw: Vec<JudgeScope> = marshal_config::from_yaml(yaml).unwrap();
         CompiledScope::compile(&raw).unwrap()
     }
 

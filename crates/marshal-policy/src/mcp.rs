@@ -275,7 +275,7 @@ mod tests {
     use super::*;
 
     fn policy(yaml: &str) -> McpPolicy {
-        let servers: Vec<McpServer> = serde_yaml_ng::from_str(yaml).unwrap();
+        let servers: Vec<McpServer> = marshal_config::from_yaml(yaml).unwrap();
         McpPolicy::compile(&servers).unwrap()
     }
 

@@ -200,7 +200,7 @@ not the matched credential value. No custom-pattern schema is available here.
 ## `judge`
 
 An LLM in the request path, for decisions no static rule expresses well. Expensive, so it
-caches and circuit-breaks.
+caches and circuit-breaks. Cache TTL, timeout, and cooldown use the shared [duration syntax](README.md#durations).
 
 ```yaml
 - layer: judge

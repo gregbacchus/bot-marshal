@@ -530,7 +530,7 @@ mod tests {
     }
 
     fn filter() -> McpToolFilter {
-        let servers: Vec<McpServer> = serde_yaml_ng::from_str(
+        let servers: Vec<McpServer> = marshal_config::from_yaml(
             r#"
 - rules: [{ host: "mcp.example.com" }]
   tools:

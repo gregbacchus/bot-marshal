@@ -33,7 +33,7 @@ async fn start_proxy_with_guard(
     profile: &str,
     guard: UpstreamGuard,
 ) -> std::net::SocketAddr {
-    let cfg: Config = serde_yaml_ng::from_str(yaml).expect("config parses");
+    let cfg: Config = marshal_config::from_yaml(yaml).expect("config parses");
     let chain =
         build_chain(&cfg, profile, &cfg.profile, Arc::new(DenyingDecider)).expect("chain builds");
     let request_transforms =

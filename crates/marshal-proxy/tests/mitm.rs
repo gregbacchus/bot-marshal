@@ -49,7 +49,7 @@ async fn harness(yaml: &str, passthrough: &[&str]) -> Harness {
     let engine =
         Arc::new(TlsEngine::with_extra_roots(minter, std::slice::from_ref(&pki.ca_pem)).unwrap());
 
-    let cfg: Config = serde_yaml_ng::from_str(yaml).unwrap();
+    let cfg: Config = marshal_config::from_yaml(yaml).unwrap();
     let chain = build_chain(&cfg, "p", &cfg.profile, Arc::new(DenyingDecider)).unwrap();
     let response_transforms = build_response_transforms(&cfg, "p", &cfg.profile).unwrap();
     let guard = UpstreamGuard::new(Vec::<String>::new(), true).unwrap();
@@ -392,7 +392,7 @@ async fn passthrough_hosts_are_tunnelled_not_intercepted() {
     let engine =
         Arc::new(TlsEngine::with_extra_roots(minter, std::slice::from_ref(&pki.ca_pem)).unwrap());
 
-    let cfg: Config = serde_yaml_ng::from_str(ALLOW_LOOPBACK).unwrap();
+    let cfg: Config = marshal_config::from_yaml(ALLOW_LOOPBACK).unwrap();
     let chain = build_chain(&cfg, "p", &cfg.profile, Arc::new(DenyingDecider)).unwrap();
     let server = Server::new(
         ServerConfig { listen: vec!["127.0.0.1:0".into()], unix_socket: None },

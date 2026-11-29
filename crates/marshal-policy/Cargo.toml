@@ -29,5 +29,4 @@ tracing.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }
 http.workspace = true
-serde_yaml_ng.workspace = true
 async-trait.workspace = true

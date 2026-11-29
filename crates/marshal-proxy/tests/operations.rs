@@ -17,7 +17,7 @@ use support::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn chain_from(yaml: &str) -> marshal_policy::Chain {
-    let cfg: Config = serde_yaml_ng::from_str(yaml).unwrap();
+    let cfg: Config = marshal_config::from_yaml(yaml).unwrap();
     build_chain(&cfg, "p", &cfg.profile, Arc::new(DenyingDecider)).unwrap()
 }
 
