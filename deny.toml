@@ -4,6 +4,10 @@ all-features = false
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+  { id = "RUSTSEC-2026-0543", reason = "Keep CEL timestamp and duration support until upstream replaces chrono; track https://github.com/cel-rust/cel-rust/issues/461" },
+  { id = "RUSTSEC-2026-0555", reason = "Keep CEL named time zone support until upstream replaces chrono-tz; track https://github.com/cel-rust/cel-rust/issues/461" },
+]
 
 [licenses]
 version = 2

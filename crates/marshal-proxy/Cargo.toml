@@ -44,7 +44,6 @@ tracing.workspace = true
 marshal-llm.workspace = true
 sha2.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-serde_yaml_ng.workspace = true
 rcgen = { workspace = true }
 hyper = { workspace = true, features = ["http1", "server", "client"] }
 tokio-stream.workspace = true

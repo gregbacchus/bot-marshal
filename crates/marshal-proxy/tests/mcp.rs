@@ -55,7 +55,7 @@ async fn harness() -> Harness {
     let engine =
         Arc::new(TlsEngine::with_extra_roots(minter, std::slice::from_ref(&pki.ca_pem)).unwrap());
 
-    let cfg: Config = serde_yaml_ng::from_str(MCP_PROFILE).unwrap();
+    let cfg: Config = marshal_config::from_yaml(MCP_PROFILE).unwrap();
     let mut chains = HashMap::new();
     chains.insert(
         Arc::from("p"),

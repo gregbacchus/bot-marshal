@@ -77,7 +77,7 @@ profile:
 "#,
         origin.port()
     );
-    let cfg: Config = serde_yaml_ng::from_str(&yaml).unwrap();
+    let cfg: Config = marshal_config::from_yaml(&yaml).unwrap();
     let chain = build_chain(&cfg, "p", &cfg.profile, Arc::new(DenyingDecider)).unwrap();
     let router =
         Arc::new(LlmRouter::new(cfg.profile.request_transforms.llm_router.clone().unwrap()));
@@ -166,7 +166,7 @@ profile:
 "#,
         origin.port()
     );
-    let cfg: Config = serde_yaml_ng::from_str(&yaml).unwrap();
+    let cfg: Config = marshal_config::from_yaml(&yaml).unwrap();
     let chain = build_chain(&cfg, "p", &cfg.profile, Arc::new(DenyingDecider)).unwrap();
     let router =
         Arc::new(LlmRouter::new(cfg.profile.request_transforms.llm_router.clone().unwrap()));

@@ -35,7 +35,7 @@ pub enum LoadError {
     Parse {
         path: PathBuf,
         #[source]
-        source: serde_yaml_ng::Error,
+        source: crate::YamlError,
     },
 
     #[error(
@@ -112,8 +112,7 @@ fn expand_tilde(p: &str, home: Option<std::ffi::OsString>) -> PathBuf {
 fn read_one<T: DeserializeOwned>(path: &Path) -> Result<T, LoadError> {
     let text = std::fs::read_to_string(path)
         .map_err(|source| LoadError::Io { path: path.to_path_buf(), source })?;
-    serde_yaml_ng::from_str(&text)
-        .map_err(|source| LoadError::Parse { path: path.to_path_buf(), source })
+    crate::from_yaml(&text).map_err(|source| LoadError::Parse { path: path.to_path_buf(), source })
 }
 
 /// Every `.yaml`/`.yml` file directly under `dir`, each parsed as `T` and keyed by its file

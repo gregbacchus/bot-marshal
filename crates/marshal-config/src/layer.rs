@@ -180,7 +180,7 @@ pub struct JudgeConfig {
     pub prompt: String,
     #[serde(default)]
     pub cache: CacheConfig,
-    #[serde(default, with = "humantime_serde")]
+    #[serde(default, with = "crate::duration::option")]
     pub timeout: Option<std::time::Duration>,
     #[serde(default = "default_max_concurrent")]
     pub max_concurrent: usize,
@@ -251,7 +251,7 @@ fn default_decision_confidence() -> f64 {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CacheConfig {
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "crate::duration")]
     pub ttl: std::time::Duration,
     pub max_entries: u64,
 }
@@ -265,7 +265,7 @@ impl Default for CacheConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CircuitBreaker {
     pub consecutive_failures: u32,
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "crate::duration")]
     pub cooldown: std::time::Duration,
 }
 

@@ -41,8 +41,8 @@ profile:
 "#;
 
 fn two_profiles() -> Config {
-    let permissive: Config = serde_yaml_ng::from_str(PERMISSIVE).unwrap();
-    let restricted: Config = serde_yaml_ng::from_str(RESTRICTED).unwrap();
+    let permissive: Config = marshal_config::from_yaml(PERMISSIVE).unwrap();
+    let restricted: Config = marshal_config::from_yaml(RESTRICTED).unwrap();
     let mut cfg = Config::default();
     cfg.profiles.insert("permissive".to_owned(), permissive.profile);
     cfg.profiles.insert("restricted".to_owned(), restricted.profile);

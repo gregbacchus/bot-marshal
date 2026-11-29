@@ -32,5 +32,4 @@ tokio-rustls.workspace = true
 webpki-roots.workspace = true
 
 [dev-dependencies]
-serde_yaml_ng.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

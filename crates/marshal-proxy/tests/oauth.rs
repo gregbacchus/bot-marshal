@@ -290,7 +290,7 @@ async fn harness_multi(swaps: Vec<SecretSwap>, redactor: Redactor) -> Harness {
     let engine =
         Arc::new(TlsEngine::with_extra_roots(minter, std::slice::from_ref(&pki.ca_pem)).unwrap());
 
-    let cfg: Config = serde_yaml_ng::from_str(ALLOW_LOOPBACK).unwrap();
+    let cfg: Config = marshal_config::from_yaml(ALLOW_LOOPBACK).unwrap();
     let chain = build_chain(&cfg, "p", &cfg.profile, Arc::new(DenyingDecider)).unwrap();
 
     let buffer = Arc::new(AuditBuffer::default());
@@ -944,7 +944,7 @@ async fn capture_harness(
     let engine =
         Arc::new(TlsEngine::with_extra_roots(minter, std::slice::from_ref(&pki.ca_pem)).unwrap());
 
-    let cfg: Config = serde_yaml_ng::from_str(ALLOW_LOOPBACK).unwrap();
+    let cfg: Config = marshal_config::from_yaml(ALLOW_LOOPBACK).unwrap();
     let chain = build_chain(&cfg, "p", &cfg.profile, Arc::new(DenyingDecider)).unwrap();
 
     let redactor = Redactor::default();
@@ -1191,7 +1191,7 @@ async fn a_capturing_profile_still_streams_sse_first_byte_early() {
     let minter = Arc::new(marshal_tls::LeafMinter::new(Arc::new(ca), 64, 72));
     let engine =
         Arc::new(TlsEngine::with_extra_roots(minter, std::slice::from_ref(&pki.ca_pem)).unwrap());
-    let cfg: Config = serde_yaml_ng::from_str(ALLOW_LOOPBACK).unwrap();
+    let cfg: Config = marshal_config::from_yaml(ALLOW_LOOPBACK).unwrap();
     let chain = build_chain(&cfg, "p", &cfg.profile, Arc::new(DenyingDecider)).unwrap();
 
     let redactor = Redactor::default();
@@ -1392,7 +1392,7 @@ async fn bootstrap_harness(
     let engine =
         Arc::new(TlsEngine::with_extra_roots(minter, std::slice::from_ref(&pki.ca_pem)).unwrap());
 
-    let cfg: Config = serde_yaml_ng::from_str(ALLOW_LOOPBACK).unwrap();
+    let cfg: Config = marshal_config::from_yaml(ALLOW_LOOPBACK).unwrap();
     let chain = build_chain(&cfg, "p", &cfg.profile, Arc::new(DenyingDecider)).unwrap();
 
     let redactor = Redactor::default();

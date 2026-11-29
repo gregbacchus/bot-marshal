@@ -83,7 +83,7 @@ async fn harness(yaml: &str, swaps: Vec<SecretSwap>, redact: &[&str]) -> Harness
     let engine =
         Arc::new(TlsEngine::with_extra_roots(minter, std::slice::from_ref(&pki.ca_pem)).unwrap());
 
-    let cfg: Config = serde_yaml_ng::from_str(yaml).unwrap();
+    let cfg: Config = marshal_config::from_yaml(yaml).unwrap();
     let chain = build_chain(&cfg, "p", &cfg.profile, Arc::new(DenyingDecider)).unwrap();
 
     let buffer = Arc::new(AuditBuffer::default());

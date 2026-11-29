@@ -57,9 +57,8 @@ hickory-resolver = "0.26"
 # config + serde
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
-serde_yaml_ng = "0.10"
-humantime = "2"
-humantime-serde = "1"
+serde-saphyr = { version = "2.2", default-features = false, features = ["deserialize"] }
+jiff = { version = "1", default-features = false, features = ["std"] }
 
 # crypto
 getrandom = "0.4"
@@ -67,7 +66,7 @@ sha2 = "0.11"
 hmac = "0.13"
 
 # policy
-cel = "0.14"
+cel = "0.16"
 globset = "0.4"
 ipnet = "2.12"
 regex = "1.13"

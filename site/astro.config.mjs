@@ -76,7 +76,7 @@ export default defineConfig({
           label: 'Design',
           items: [
             { slug: 'roadmap' },
-            { label: 'Architecture decisions', autogenerate: { directory: 'adr' } },
+            { label: 'Architecture decisions', items: [{ autogenerate: { directory: 'adr' } }] },
           ],
         },
       ],

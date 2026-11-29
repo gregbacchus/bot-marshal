@@ -54,7 +54,7 @@ marshal needs it before the credential exists — there is nothing to derive it 
 | `audience` | sent as `audience=` when set |
 | `extra_params` | name/value pairs sent verbatim on every token request — the escape hatch for a provider this does not otherwise model (`resource`, a tenant id, a vendor flag) |
 | `expiry_skew` | subtracted from the stated lifetime so a token cannot expire in flight. Defaults to `60s` |
-| `timeout` | how long any single call to the provider may take. Defaults to `10s` |
+| `timeout` | how long any single call to the provider may take. Defaults to `10s`; see [duration syntax](README.md#durations) |
 
 ## Grants
 

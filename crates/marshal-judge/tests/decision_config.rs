@@ -1,7 +1,7 @@
 use marshal_config::model::Config;
 
 fn config(provider: &str) -> Config {
-    serde_yaml_ng::from_str(&format!(
+    marshal_config::from_yaml(&format!(
         "profile:\n  default_action: deny\n  policy:\n    - layer: judge\n      provider: {provider}\n      prompt: Permit only repository reads.\n"
     )).unwrap()
 }
@@ -50,6 +50,6 @@ fn removed_provider_names_and_missing_required_fields_are_rejected() {
         "{dialect: system_one, base_url: 'http://localhost:11434', model: m, max_tokens: 10}",
         "{dialect: openai, model: m, api_key_env: K, min_confidence: 0.9}",
     ] {
-        assert!(serde_yaml_ng::from_str::<Config>(&format!("profile:\n  default_action: deny\n  policy:\n    - layer: judge\n      provider: {provider}\n      prompt: Test\n")).is_err());
+        assert!(marshal_config::from_yaml::<Config>(&format!("profile:\n  default_action: deny\n  policy:\n    - layer: judge\n      provider: {provider}\n      prompt: Test\n")).is_err());
     }
 }

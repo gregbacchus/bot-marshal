@@ -69,7 +69,7 @@ impl Rules {
 /// could also copy a credential into a flag or an error message, which would put it in the
 /// audit trail. Matching on values is the DLP layer's job, and it reports findings without
 /// quoting them.
-fn build_context(cx: &RequestContext, ev: &Evidence) -> Context<'static> {
+fn build_context(cx: &RequestContext, ev: &Evidence) -> Context<'static, 'static> {
     let mut ctx = Context::default();
 
     let header_names: Vec<String> =

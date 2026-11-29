@@ -947,7 +947,7 @@ mod tests {
 
     #[test]
     fn llm_router_rejects_ambiguous_endpoints_and_non_origin_config_values() {
-        let profile: Profile = serde_yaml_ng::from_str(
+        let profile: Profile = crate::from_yaml(
             r#"
 default_action: deny
 request_transforms:
@@ -984,7 +984,7 @@ request_transforms:
 
     #[test]
     fn a_complete_cross_dialect_llm_router_is_valid() {
-        let profile: Profile = serde_yaml_ng::from_str(
+        let profile: Profile = crate::from_yaml(
             r#"
 default_action: deny
 request_transforms:
@@ -1038,7 +1038,7 @@ request_transforms:
 
     #[test]
     fn response_limit_replacement_must_fit_its_declared_budget() {
-        let profile: Profile = serde_yaml_ng::from_str(
+        let profile: Profile = crate::from_yaml(
             r#"
 default_action: deny
 response_transforms:
