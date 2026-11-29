@@ -1404,7 +1404,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "marshal-audit"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "marshal-core",
@@ -1418,7 +1418,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-cli"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1450,7 +1450,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-config"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "globset",
  "http",
@@ -1466,7 +1466,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-core"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1479,7 +1479,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-dns"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "hickory-resolver",
@@ -1494,7 +1494,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-http"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "bytes",
  "http",
@@ -1514,7 +1514,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-judge"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1538,7 +1538,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-launch"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "marshal-config",
  "marshal-core",
@@ -1550,7 +1550,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-llm"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1566,7 +1566,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-policy"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1586,7 +1586,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-proxy"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -1623,7 +1623,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-secrets"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "brotli-decompressor",
@@ -1649,7 +1649,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-tls"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "marshal-core",
  "moka",

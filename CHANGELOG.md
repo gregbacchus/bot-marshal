@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.11.0](https://github.com/gregbacchus/bot-marshal/compare/bda363ef075633516e74053a9d729fe6f7ef39cd..v0.11.0) - 2026-11-29
+#### Features
+- ![BREAKING](https://img.shields.io/badge/BREAKING-red) update dependencies and accept ISO 8601 durations - ([bda363e](https://github.com/gregbacchus/bot-marshal/commit/bda363ef075633516e74053a9d729fe6f7ef39cd)) - test, OpenAI
+
+- - -
+
 ## [v0.10.0](https://github.com/gregbacchus/bot-marshal/compare/50a99dbb991fdf82c6b54adc8fa111bc53aaf6ea..v0.10.0) - 2026-10-10
 #### Features
 - implement caching for documentation loader and add search indexing integration - ([9604572](https://github.com/gregbacchus/bot-marshal/commit/96045724c91f651098c7b768590e8566039220fc)) - test
