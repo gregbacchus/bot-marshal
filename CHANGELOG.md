@@ -2,6 +2,16 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.12.0](https://github.com/gregbacchus/bot-marshal/compare/85828e29496f1887e303e1b17fc58d33f0b3d0be..v0.12.0) - 2026-12-23
+#### Features
+- publish distroless container image on release - ([85828e2](https://github.com/gregbacchus/bot-marshal/commit/85828e29496f1887e303e1b17fc58d33f0b3d0be)) - gregbacchus, copilot-swe-agent[bot]
+#### Bug Fixes
+- (**deps**) update serde_json and yanked crates for cargo-deny - ([da18cf6](https://github.com/gregbacchus/bot-marshal/commit/da18cf67548ec462366e9763afccabc8b4732688)) - Claude, Claude Opus 5.5
+- (**docker**) use Debian 13 distroless base - ([d7f2860](https://github.com/gregbacchus/bot-marshal/commit/d7f286052d192dde9d06291cb7a96e8040069aca)) - gregbacchus, Copilot, copilot-swe-agent[bot]
+- (**release**) restrict publishing to main branch - ([42951c3](https://github.com/gregbacchus/bot-marshal/commit/42951c3de3d56c1eaa4636c50ab997c4770bdd97)) - gregbacchus, Copilot, copilot-swe-agent[bot]
+
+- - -
+
 ## [v0.11.0](https://github.com/gregbacchus/bot-marshal/compare/bda363ef075633516e74053a9d729fe6f7ef39cd..v0.11.0) - 2026-11-29
 #### Features
 - ![BREAKING](https://img.shields.io/badge/BREAKING-red) update dependencies and accept ISO 8601 durations - ([bda363e](https://github.com/gregbacchus/bot-marshal/commit/bda363ef075633516e74053a9d729fe6f7ef39cd)) - test, OpenAI
