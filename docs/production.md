@@ -189,7 +189,7 @@ ghcr.io/gregbacchus/marshal:latest          # most recent release
 ghcr.io/gregbacchus/marshal:<version>       # pinned, e.g. 0.11.0
 ```
 
-The image is built on `gcr.io/distroless/cc-debian12:nonroot`: no shell, no package manager,
+The image is built on `gcr.io/distroless/cc-debian13:nonroot`: no shell, no package manager,
 runs as uid 65532. The binary is the only writable-at-build-time layer on top.
 
 Mount your config and state directory in, then point `--config` at the mounted path:
@@ -215,9 +215,9 @@ The `config/` directory must contain at minimum `config.yaml` with `tls.ca_cert`
 [examples/docker/](../examples/docker/) for a working starting point.
 
 The [source Dockerfile](../examples/docker/Dockerfile.distroless) builds with
-`rust:1-slim-bookworm` to match the glibc version in the distroless runtime; both
-are Debian 12. If you build the image yourself, keep the builder pinned to
-`bookworm` to avoid a glibc version mismatch at runtime.
+`rust:1-slim-trixie` to match the glibc version in the distroless runtime; both
+are Debian 13. If you build the image yourself, keep the builder pinned to
+`trixie` to avoid a glibc version mismatch at runtime.
 
 ## Upgrades
 

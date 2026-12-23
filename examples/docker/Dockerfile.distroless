@@ -1,6 +1,6 @@
-# Build stage: compile the marshal binary against Debian 12 (bookworm) glibc,
-# which matches the distroless cc-debian12 runtime below.
-FROM rust:1-slim-bookworm AS build
+# Build stage: compile the marshal binary against Debian 13 (trixie) glibc,
+# which matches the distroless cc-debian13 runtime below.
+FROM rust:1-slim-trixie AS build
 WORKDIR /src
 RUN apt-get update \
  && apt-get install -y --no-install-recommends pkg-config \
@@ -9,7 +9,7 @@ COPY . .
 RUN cargo build --release --bin marshal
 
 # Runtime stage: distroless base for minimal image size and attack surface.
-# cc-debian12 provides glibc and libssl stubs; nonroot runs as uid 65532.
-FROM gcr.io/distroless/cc-debian12:nonroot
+# cc-debian13 provides glibc and libssl stubs; nonroot runs as uid 65532.
+FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=build /src/target/release/marshal /marshal
 ENTRYPOINT ["/marshal"]
