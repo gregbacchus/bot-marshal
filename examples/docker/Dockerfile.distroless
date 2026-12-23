@@ -1,0 +1,16 @@
+# Build stage: compile the marshal binary against Debian 13 (trixie) glibc,
+# which matches the distroless cc-debian13 runtime below.
+FROM rust:1-slim-trixie AS build
+WORKDIR /src
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends pkg-config \
+ && rm -rf /var/lib/apt/lists/*
+COPY . .
+RUN cargo build --release --bin marshal \
+ && install -d -m 0700 -o 65532 -g 65532 /runtime/var/lib/bot-marshal
+
+# Runtime stage: distroless base for minimal image size and attack surface.
+# cc-debian13 provides glibc and libssl stubs; nonroot runs as uid 65532.
+FROM gcr.io/distroless/cc-debian13:nonroot
+COPY --from=build /runtime/ /
+COPY --from=build /src/target/release/marshal /marshal

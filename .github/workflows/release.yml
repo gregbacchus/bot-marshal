@@ -249,8 +249,8 @@ jobs:
       - plan
       - build-local-artifacts
       - build-global-artifacts
-    # Only run if we're "publishing", and only if plan, local and global didn't fail (skipped is fine)
-    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success') }}
+    # Only publish when this workflow was dispatched at the exact release tag.
+    if: ${{ github.ref_type == 'tag' && github.ref_name == needs.plan.outputs.tag && always() && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success') }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     runs-on: "ubuntu-22.04"
@@ -356,15 +356,56 @@ jobs:
           done
           git push
 
+  publish-distroless-image:
+    needs:
+      - plan
+      - host
+    # Only run on actual releases, not pull requests.
+    if: ${{ needs.host.result == 'success' }}
+    runs-on: "ubuntu-22.04"
+    permissions:
+      packages: write
+      contents: read
+    env:
+      REGISTRY: ghcr.io
+      IMAGE_NAME: ${{ github.repository_owner }}/marshal
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Log in to the container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract version from release plan
+        id: version
+        env:
+          PLAN: ${{ needs.plan.outputs.val }}
+        run: |
+          version=$(jq -r '.releases[0].app_version' <<< "$PLAN")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build and push distroless image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: examples/docker/Dockerfile.distroless
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.version.outputs.version }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+
   announce:
     needs:
       - plan
       - host
       - publish-homebrew-formula
+      - publish-distroless-image
     # use "always() && ..." to allow us to wait for all publish jobs while
     # still allowing individual publish jobs to skip themselves (for prereleases).
     # "host" however must run to completion, no skipping allowed!
-    if: ${{ always() && needs.host.result == 'success' && (needs.publish-homebrew-formula.result == 'skipped' || needs.publish-homebrew-formula.result == 'success') }}
+    if: ${{ always() && needs.host.result == 'success' && (needs.publish-homebrew-formula.result == 'skipped' || needs.publish-homebrew-formula.result == 'success') && (needs.publish-distroless-image.result == 'skipped' || needs.publish-distroless-image.result == 'success') }}
     runs-on: "ubuntu-22.04"
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
