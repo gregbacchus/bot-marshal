@@ -249,9 +249,8 @@ jobs:
       - plan
       - build-local-artifacts
       - build-global-artifacts
-    # Only publish from the main branch. This also prevents a workflow dispatched from
-    # another branch from creating a GitHub Release or pushing package artifacts.
-    if: ${{ github.ref == 'refs/heads/main' && always() && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success') }}
+    # Only publish when this workflow was dispatched at the exact release tag.
+    if: ${{ github.ref_type == 'tag' && github.ref_name == needs.plan.outputs.tag && always() && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success') }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     runs-on: "ubuntu-22.04"
@@ -382,8 +381,10 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Extract version from release plan
         id: version
+        env:
+          PLAN: ${{ needs.plan.outputs.val }}
         run: |
-          version=$(echo '${{ needs.plan.outputs.val }}' | jq -r '.releases[0].app_version')
+          version=$(jq -r '.releases[0].app_version' <<< "$PLAN")
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Build and push distroless image
         uses: docker/build-push-action@v6
