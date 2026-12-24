@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use marshal_config::mail::{ImapListener, MailClassifierConfig, MailSecurity};
-use marshal_core::SecretSource;
+use marshal_core::{DecisionService, SecretSource};
 use marshal_mail::MailFilter;
 use tokio::net::TcpListener;
 
@@ -42,6 +42,7 @@ impl ImapServer {
         config: &ImapListener,
         env: impl Fn(&str) -> Option<String>,
         source: impl Fn(&str, &serde_json::Value) -> Result<Arc<dyn SecretSource>, String>,
+        decisions: impl Fn(&str) -> Option<(Arc<dyn DecisionService>, std::time::Duration)>,
     ) -> Result<(Self, Vec<(String, String)>), BuildError> {
         let listen = check_listen(&config.listen)?;
         let mut accounts = BTreeMap::new();
@@ -80,10 +81,16 @@ impl ImapServer {
             if account.classify_concurrency == 0 {
                 return Err(invalid("classify_concurrency", "must be at least 1".into()));
             }
-            let filter = MailFilter::new(account.filter.clone())
+            let embedded = match &account.filter.classifier {
+                MailClassifierConfig::Embedded { model, .. } => decisions(model),
+                _ => None,
+            };
+            let filter = MailFilter::with_decisions(account.filter.clone(), embedded)
                 .map_err(|source| BuildError::Filter { account: name.clone(), source })?;
-            let has_classifier =
-                matches!(account.filter.classifier, MailClassifierConfig::SystemOne { .. });
+            let has_classifier = matches!(
+                account.filter.classifier,
+                MailClassifierConfig::SystemOne { .. } | MailClassifierConfig::Embedded { .. }
+            );
             let mut mailboxes = std::collections::BTreeSet::new();
             for (index, write) in account.writes.iter().enumerate() {
                 let field = |rest: &str| format!("writes[{index}]{rest}");
@@ -103,7 +110,8 @@ impl ImapServer {
                 if !write.checks.categories.is_empty() && !has_classifier {
                     return Err(invalid(
                         &field(".checks.categories"),
-                        "categories need a system_one classifier in filter.classifier".into(),
+                        "categories need a system_one or embedded classifier in filter.classifier"
+                            .into(),
                     ));
                 }
             }

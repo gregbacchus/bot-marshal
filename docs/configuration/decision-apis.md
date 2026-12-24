@@ -4,6 +4,9 @@ Use a native decision model when you need a bounded answer rather than generated
 Marshal supports the System One decision API format at `POST /v1/systemone`, including
 compatible hosted services and local servers such as Ollama.
 
+To run a decision model inside marshal instead of calling a service, and to serve it at
+`/v1/systemone` yourself, see [Embedded decision models](decision-models.md).
+
 These are separate uses: the **judge** receives only reduced request metadata, while a
 **routed agent request** carries the state and questions the agent supplies. Allow that
 outbound data deliberately in your policy.

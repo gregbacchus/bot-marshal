@@ -13,7 +13,8 @@ egress with per-request policy, puts real credentials on requests at the boundar
 short-lived OAuth2 tokens itself where that is what the API wants — so the agent never holds
 them, produces a complete audit trail, and does not break streaming. It can also give an agent
 filtered, read-only access to a mailbox over IMAP, withholding sign-in, identity and other
-restricted mail.
+restricted mail, and run a System One decision model in its own process to judge that mail and
+to answer other local programs and agents.
 
 Conceptually indebted to [iron-proxy](https://github.com/paradigmxyz/iron-proxy); an
 independent Rust implementation rather than a port.
@@ -62,7 +63,7 @@ Full documentation lives in **[docs/](docs/)**, published at
 | [Getting started](docs/getting-started.md) | build, configure, first request |
 | [Concepts](docs/concepts.md) | capture → identity → policy chain → transforms → audit |
 | [CLI](docs/cli.md) | every subcommand and flag |
-| [Configuration](docs/configuration/) | [profiles](docs/configuration/profiles.md) · [policy layers](docs/configuration/policy-layers.md) · [bundles](docs/configuration/bundles.md) · [transforms](docs/configuration/transforms.md) · [identity](docs/configuration/identity.md) · [bind groups](docs/configuration/bind-groups.md) · [LLM routing](docs/configuration/llm-routing.md) · [Decision APIs](docs/configuration/decision-apis.md) · [OAuth2](docs/configuration/oauth2.md) · [secret injection examples](docs/configuration/secret-injection-examples.md) · [mailbox access](docs/configuration/mail.md) |
+| [Configuration](docs/configuration/) | [profiles](docs/configuration/profiles.md) · [policy layers](docs/configuration/policy-layers.md) · [bundles](docs/configuration/bundles.md) · [transforms](docs/configuration/transforms.md) · [identity](docs/configuration/identity.md) · [bind groups](docs/configuration/bind-groups.md) · [LLM routing](docs/configuration/llm-routing.md) · [Decision APIs](docs/configuration/decision-apis.md) · [OAuth2](docs/configuration/oauth2.md) · [secret injection examples](docs/configuration/secret-injection-examples.md) · [mailbox access](docs/configuration/mail.md) · [embedded decision models](docs/configuration/decision-models.md) |
 | [Capture](docs/capture.md) | explicit proxy, DNS resolver limitations |
 | [Troubleshooting](docs/troubleshooting.md) | startup, trust, identity and OAuth failures |
 | [Observability](docs/observability.md) | logs, audit trail, metrics |
@@ -107,12 +108,14 @@ Full documentation lives in **[docs/](docs/)**, published at
 ## Repository layout
 
 ```
-crates/          thirteen crates; marshal-core holds the traits and depends on no other
-config/          a fuller example config, with profiles/, bundles/ and transforms/
-examples/docker/ compose: two explicit-proxy clients with source-address identity
-docs/            documentation, including architecture decision records
-scripts/         checks CI runs that aren't cargo's
-site/            the published documentation site, built from docs/
+crates/              sixteen crates; marshal-core holds the traits and depends on no other
+config/              a fuller example config, with profiles/, bundles/ and transforms/
+examples/docker/     compose: two explicit-proxy clients with source-address identity, and
+                     Dockerfile.decision, the images with ONNX Runtime and the decision model
+examples/kubernetes/ marshal as a Deployment, with an agent pod and the network policy around it
+docs/                documentation, including architecture decision records
+scripts/             checks CI runs that aren't cargo's
+site/                the published documentation site, built from docs/
 ```
 
 `AGENTS.md` covers working on this codebase.

@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use marshal_config::mail::MailCategory;
+use marshal_core::{DecisionError, DecisionService};
 use marshal_http::{Endpoint, HttpError, json_post_request, post_json};
 use serde_json::{Value, json};
 
@@ -35,6 +36,8 @@ pub enum ClassifyError {
     Invalid(String),
     #[error("message needs {chunks} chunks to classify; at most {max} are allowed")]
     TooLong { chunks: usize, max: usize },
+    #[error("decision model refused the message as too long: {0}")]
+    ModelTooLong(String),
 }
 
 impl ClassifyError {
@@ -49,7 +52,7 @@ impl ClassifyError {
             Self::Service(_) => "classifier_error",
             Self::Timeout(_) => "classifier_timeout",
             Self::Invalid(_) => "classifier_invalid_answer",
-            Self::TooLong { .. } => "too_long_to_classify",
+            Self::TooLong { .. } | Self::ModelTooLong(_) => "too_long_to_classify",
         }
     }
 }
@@ -65,21 +68,28 @@ pub trait MailClassifier: Send + Sync + std::fmt::Debug {
 
 pub struct SystemOneMailClassifier {
     model: String,
-    api_key: Option<String>,
-    endpoint: Endpoint,
+    transport: Transport,
     timeout: Duration,
     max_chunk_chars: usize,
     max_chunks: usize,
-    tls_config: Arc<rustls::ClientConfig>,
+}
+
+/// Where the System One request body goes. The body and the checks on the answer are the same
+/// either way, so an embedded model cannot be held to a weaker standard than a remote one.
+enum Transport {
+    Http { api_key: Option<String>, endpoint: Endpoint, tls_config: Arc<rustls::ClientConfig> },
+    Embedded(Arc<dyn DecisionService>),
 }
 
 impl std::fmt::Debug for SystemOneMailClassifier {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SystemOneMailClassifier")
-            .field("model", &self.model)
-            .field("endpoint", &self.endpoint)
-            .field("timeout", &self.timeout)
-            .finish_non_exhaustive()
+        let mut s = f.debug_struct("SystemOneMailClassifier");
+        s.field("model", &self.model);
+        match &self.transport {
+            Transport::Http { endpoint, .. } => s.field("endpoint", endpoint),
+            Transport::Embedded(service) => s.field("embedded", service),
+        };
+        s.field("timeout", &self.timeout).finish_non_exhaustive()
     }
 }
 
@@ -108,21 +118,74 @@ impl SystemOneMailClassifier {
                  machine. Set allow_remote: true if that is intended"
             ));
         }
-        if max_chunk_chars < 256 {
-            return Err("max_chunk_chars must be at least 256".into());
-        }
-        if max_chunks == 0 {
-            return Err("max_chunks must be at least 1".into());
-        }
+        check_chunking(max_chunk_chars, max_chunks)?;
         Ok(Self {
             model,
-            api_key,
-            endpoint,
+            transport: Transport::Http {
+                api_key,
+                endpoint,
+                tls_config: marshal_http::default_tls_config(),
+            },
             timeout,
             max_chunk_chars,
             max_chunks,
-            tls_config: marshal_http::default_tls_config(),
         })
+    }
+
+    /// A model marshal runs itself. The service enforces the model's own time limit; `timeout`
+    /// here bounds a whole chunk's answer as it does for a remote service.
+    pub fn embedded(
+        model: String,
+        service: Arc<dyn DecisionService>,
+        timeout: Duration,
+        max_chunk_chars: usize,
+        max_chunks: usize,
+    ) -> Result<Self, String> {
+        if !service.models().iter().any(|name| name == &model) {
+            return Err(format!("decision model {model} is not configured"));
+        }
+        check_chunking(max_chunk_chars, max_chunks)?;
+        Ok(Self {
+            model,
+            transport: Transport::Embedded(service),
+            timeout,
+            max_chunk_chars,
+            max_chunks,
+        })
+    }
+
+    async fn ask(&self, body: Value) -> Result<Value, ClassifyError> {
+        match &self.transport {
+            Transport::Http { api_key, endpoint, tls_config } => {
+                let authorization = api_key.as_ref().map(|key| format!("Bearer {key}"));
+                let headers: Vec<(&str, &str)> = authorization
+                    .as_deref()
+                    .map(|value| vec![("authorization", value)])
+                    .unwrap_or_default();
+                let req = json_post_request(endpoint, "/v1/systemone", &headers, body);
+                tokio::time::timeout(self.timeout, post_json(endpoint, tls_config, None, req))
+                    .await
+                    .map_err(|_| ClassifyError::Timeout(self.timeout))?
+                    .map_err(|err| match err {
+                        // Error bodies may echo the request, which here is the mail itself.
+                        HttpError::Status { status, .. } => {
+                            ClassifyError::Service(format!("returned {status} (body omitted)"))
+                        }
+                        other => ClassifyError::Service(other.to_string()),
+                    })
+            }
+            Transport::Embedded(service) => {
+                tokio::time::timeout(self.timeout, service.decide(body))
+                    .await
+                    .map_err(|_| ClassifyError::Timeout(self.timeout))?
+                    .map_err(|err| match err {
+                        DecisionError::TooLong(reason) => ClassifyError::ModelTooLong(reason),
+                        DecisionError::Timeout => ClassifyError::Timeout(self.timeout),
+                        DecisionError::Invalid(reason) => ClassifyError::Invalid(reason),
+                        DecisionError::Model(reason) => ClassifyError::Service(reason),
+                    })
+            }
+        }
     }
 
     fn body(
@@ -175,28 +238,10 @@ impl MailClassifier for SystemOneMailClassifier {
         if chunks.len() > self.max_chunks {
             return Err(ClassifyError::TooLong { chunks: chunks.len(), max: self.max_chunks });
         }
-        let authorization = self.api_key.as_ref().map(|key| format!("Bearer {key}"));
-        let headers: Vec<(&str, &str)> = authorization
-            .as_deref()
-            .map(|value| vec![("authorization", value)])
-            .unwrap_or_default();
         let mut scores = Scores::new();
         for (index, text) in chunks.iter().enumerate() {
             let body = self.body(view, text, index, chunks.len(), categories);
-            let req = json_post_request(&self.endpoint, "/v1/systemone", &headers, body);
-            let response = tokio::time::timeout(
-                self.timeout,
-                post_json(&self.endpoint, &self.tls_config, None, req),
-            )
-            .await
-            .map_err(|_| ClassifyError::Timeout(self.timeout))?
-            .map_err(|err| match err {
-                // Error bodies may echo the request, which here is the mail itself.
-                HttpError::Status { status, .. } => {
-                    ClassifyError::Service(format!("returned {status} (body omitted)"))
-                }
-                other => ClassifyError::Service(other.to_string()),
-            })?;
+            let response = self.ask(body).await?;
             for (name, p) in parse_answers(&response, categories)? {
                 let entry = scores.entry(name).or_insert(0.0);
                 *entry = entry.max(p);
@@ -204,6 +249,16 @@ impl MailClassifier for SystemOneMailClassifier {
         }
         Ok(scores)
     }
+}
+
+fn check_chunking(max_chunk_chars: usize, max_chunks: usize) -> Result<(), String> {
+    if max_chunk_chars < 256 {
+        return Err("max_chunk_chars must be at least 256".into());
+    }
+    if max_chunks == 0 {
+        return Err("max_chunks must be at least 1".into());
+    }
+    Ok(())
 }
 
 /// Validate a response: every asked category answered as a `noul` with a finite probability

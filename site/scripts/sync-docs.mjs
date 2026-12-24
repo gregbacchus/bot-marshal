@@ -30,6 +30,7 @@ const DESCRIPTIONS = {
   'observability': 'Logs, the audit trail, and what to watch.',
   'operations': 'The management API, hot reload, and rolling out default-deny.',
   'production': 'Service layout, systemd, and file permissions.',
+  'kubernetes': 'Images with the decision model, listeners, network policy and volume permissions in a cluster.',
   'roadmap': 'What is built, what is next, and what was deliberately dropped.',
   'configuration/index': 'The config file, and how it splits across profiles, bundles and transforms.',
   'configuration/profiles': 'The unit of policy: embedded and named profiles.',
@@ -40,6 +41,7 @@ const DESCRIPTIONS = {
   'configuration/oauth2': 'Grants, private-key client auth, and capturing an agent-driven OAuth flow in band.',
   'configuration/identity': 'Which agent is connecting, and marshal run.',
   'configuration/mail': 'Give agents read-only IMAP access to a mailbox, with sign-in, identity and other restricted mail withheld or redacted, and Gmail or Outlook OAuth2 login.',
+  'configuration/decision-models': 'Run a System One decision model inside marshal on ONNX Runtime, on CPU, GPU or NPU, for mail filtering and as a /v1/systemone endpoint for local programs and agents.',
   'configuration/secret-injection-examples': 'Worked examples of injecting real credentials at the boundary.',
   'adr/index': 'Why the design is the way it is.',
 };

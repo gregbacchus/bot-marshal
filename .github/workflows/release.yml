@@ -396,16 +396,99 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.version.outputs.version }}
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
 
+  publish-decision-images:
+    needs:
+      - plan
+      - host
+    # Only run on actual releases, not pull requests.
+    if: ${{ needs.host.result == 'success' }}
+    runs-on: "ubuntu-24.04"
+    timeout-minutes: 120
+    permissions:
+      packages: write
+      contents: write
+    env:
+      REGISTRY: ghcr.io
+      IMAGE_NAME: ${{ github.repository_owner }}/marshal
+      MODEL_IMAGE_NAME: ${{ github.repository_owner }}/marshal-model-laya-q8
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to the container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract version from release plan
+        id: version
+        env:
+          PLAN: ${{ needs.plan.outputs.val }}
+        run: |
+          version=$(jq -r '.releases[0].app_version' <<< "$PLAN")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Three images from examples/docker/Dockerfile.decision, sharing one build cache: marshal
+      # with ONNX Runtime; the same with the 8-bit Laya model; and the model alone, for a
+      # Kubernetes image volume.
+      - name: Build and push marshal with ONNX Runtime
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: examples/docker/Dockerfile.decision
+          target: runtime
+          push: true
+          cache-from: type=gha,scope=decision-image
+          cache-to: type=gha,scope=decision-image,mode=max
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.version.outputs.version }}-ort
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:ort
+      - name: Build and push marshal with ONNX Runtime and 8-bit Laya
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: examples/docker/Dockerfile.decision
+          target: laya-q8
+          push: true
+          cache-from: type=gha,scope=decision-image
+          cache-to: type=gha,scope=decision-image,mode=max
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.version.outputs.version }}-laya-q8
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:laya-q8
+      - name: Build and push the 8-bit Laya model alone
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: examples/docker/Dockerfile.decision
+          target: model
+          push: true
+          cache-from: type=gha,scope=decision-image
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.MODEL_IMAGE_NAME }}:${{ steps.version.outputs.version }}
+            ${{ env.REGISTRY }}/${{ env.MODEL_IMAGE_NAME }}:latest
+      # The digests `decision.models.<name>.files` needs, attached to the release so they can be
+      # copied without pulling the image.
+      - name: Attach the model's digests to the release
+        run: |
+          image="$REGISTRY/$IMAGE_NAME:${{ steps.version.outputs.version }}-laya-q8"
+          id=$(docker create "$image")
+          docker cp "$id:/opt/bot-marshal/models/laya-q8.yaml" laya-q8.yaml
+          docker rm "$id" > /dev/null
+          gh release upload "${{ needs.plan.outputs.tag }}" laya-q8.yaml --repo "$GITHUB_REPOSITORY"
+
   announce:
     needs:
       - plan
       - host
       - publish-homebrew-formula
       - publish-distroless-image
+      - publish-decision-images
     # use "always() && ..." to allow us to wait for all publish jobs while
     # still allowing individual publish jobs to skip themselves (for prereleases).
     # "host" however must run to completion, no skipping allowed!
-    if: ${{ always() && needs.host.result == 'success' && (needs.publish-homebrew-formula.result == 'skipped' || needs.publish-homebrew-formula.result == 'success') && (needs.publish-distroless-image.result == 'skipped' || needs.publish-distroless-image.result == 'success') }}
+    if: ${{ always() && needs.host.result == 'success' && (needs.publish-homebrew-formula.result == 'skipped' || needs.publish-homebrew-formula.result == 'success') && (needs.publish-distroless-image.result == 'skipped' || needs.publish-distroless-image.result == 'success') && (needs.publish-decision-images.result == 'skipped' || needs.publish-decision-images.result == 'success') }}
     runs-on: "ubuntu-22.04"
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

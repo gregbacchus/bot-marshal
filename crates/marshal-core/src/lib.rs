@@ -5,6 +5,7 @@
 //! policy chain unit-testable without a network.
 
 pub mod audit;
+pub mod decision;
 pub mod encoding;
 pub mod env;
 pub mod error;
@@ -18,6 +19,7 @@ pub mod secret;
 pub mod verdict;
 
 pub use audit::{Action, AuditRecord, AuditSink, redact_headers};
+pub use decision::{DecisionError, DecisionService};
 pub use encoding::{
     base64_encode, base64url_decode, base64url_encode, form_urlencode, percent_encode,
 };

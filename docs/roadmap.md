@@ -38,11 +38,15 @@ which learns a credential whose OAuth application marshal does not control by ob
 login ([ADR-0034](adr/0034-bootstrap-capture-reads-the-token-exchange.md)).
 
 ⁴ [Mailbox access](configuration/mail.md) works: `listeners.imap` serves filtered, read-only
-mail, with writes only to configured mailboxes after each one's own checks, classifying through a local System One decision service and
-failing closed — see [ADR-0046](adr/0046-mail-access-is-filtered-per-message-and-fails-closed.md).
+mail, with writes only to configured mailboxes after each one's own checks, classifying through a local System One decision service or
+a model marshal runs itself, and failing closed — see
+[ADR-0046](adr/0046-mail-access-is-filtered-per-message-and-fails-closed.md) and
+[embedded decision models](configuration/decision-models.md)
+([ADR-0047](adr/0047-embedded-decision-models-load-a-pinned-checkpoint-on-a-runtime-library.md)),
+which marshal can also serve at `/v1/systemone` to local programs and agents.
 marshal logs in to the mail server with `XOAUTH2` from any OAuth2 source (Gmail, Microsoft
-365 / Outlook.com) or with `LOGIN`. Next: an in-process model in place of the HTTP decision
-service. Not yet built: `OAUTHBEARER`, TLS on the agent-facing listener, and identity
+365 / Outlook.com) or with `LOGIN`. Not yet measured: any model's accuracy on sensitive mail.
+Not yet built: `OAUTHBEARER`, TLS on the agent-facing listener, and identity
 resolvers for IMAP connections (an account's token is its identity).
 
 ## Removed
@@ -119,6 +123,7 @@ without a network.
 | `marshal-llm` | model-table routing, OpenAI/Anthropic JSON and SSE translation, and native System One decision routing |
 | `marshal-mail` | the mail filter: rules, System One mail classification, redaction, withheld-message placeholders, write moderation |
 | `marshal-imap` | the IMAP listener agents read mail through, and marshal's own connection to the mail server |
+| `marshal-decide` | embedded System One models: pinned, hashed checkpoints, ONNX Runtime loading and device choice, the `/v1/systemone` endpoint |
 | `marshal-launch` | `marshal run`: netns and cgroup isolation, identity registration |
 | `marshal-http` | the upstream guard, and the one-shot client for calls marshal makes as itself |
 | `marshal-proxy` | listeners, CONNECT, SOCKS5, MITM, streaming |

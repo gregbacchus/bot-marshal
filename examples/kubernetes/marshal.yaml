@@ -1,0 +1,160 @@
+# marshal as a Deployment that agent pods use as their proxy. See docs/kubernetes.md.
+#
+# Before applying: create the marshal-ca and marshal-env Secrets (the doc shows how), and copy
+# the model's digests into config.yaml.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: marshal
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: marshal-state
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 64Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: marshal
+spec:
+  # One replica: state_dir is a ReadWriteOnce volume, and the /v1/identities counters are
+  # per process.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: marshal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: marshal
+    spec:
+      serviceAccountName: marshal
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        # Lets uid 65532 write the volume and read the Secrets. OnRootMismatch matters: the
+        # default re-applies group permissions to everything on each mount, and marshal
+        # refuses a state_dir that its group can read.
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: marshal
+          # Pin a version, and copy the model's digests from that same image.
+          image: ghcr.io/gregbacchus/marshal:laya-q8
+          args: ["--config", "/etc/bot-marshal/config.yaml", "serve"]
+          env:
+            - name: MARSHAL_LOG_SINK
+              value: stdout
+            - name: MARSHAL_LOG_FORMAT
+              value: json
+          envFrom:
+            - secretRef:
+                name: marshal-env
+          ports:
+            - { name: agent, containerPort: 8081 }
+            - { name: management, containerPort: 9092 }
+          startupProbe:
+            # The model is hashed and loaded before anything listens.
+            httpGet: { path: /v1/healthz, port: management }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /v1/healthz, port: management }
+            periodSeconds: 20
+          readinessProbe:
+            tcpSocket: { port: agent }
+            periodSeconds: 10
+          resources:
+            # The 8-bit Laya model takes about 0.5 to 0.8 GiB while it answers (measured with
+            # stand-in weights of the same size); the rest is headroom for marshal itself.
+            requests: { cpu: "1", memory: 1Gi }
+            limits: { cpu: "2", memory: 2Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: config, mountPath: /etc/bot-marshal/config.yaml, subPath: config.yaml, readOnly: true }
+            - { name: profiles, mountPath: /etc/bot-marshal/profiles, readOnly: true }
+            - { name: ca, mountPath: /etc/bot-marshal/ca, readOnly: true }
+            - { name: state, mountPath: /var/lib/bot-marshal }
+      volumes:
+        - name: config
+          configMap: { name: marshal-config }
+        - name: profiles
+          configMap: { name: marshal-profiles }
+        - name: ca
+          secret:
+            secretName: marshal-ca
+            defaultMode: 0440
+        - name: state
+          persistentVolumeClaim: { claimName: marshal-state }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: marshal
+spec:
+  selector:
+    app.kubernetes.io/name: marshal
+  ports:
+    - { name: agent, port: 8081, targetPort: agent }
+---
+# Only the pods labelled as this agent may reach its port. Management (9092) gets no rule, so
+# only the kubelet's probes reach it, on CNIs that let probes through (k3s's does; check yours).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: marshal-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: marshal
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              bot-marshal/agent: agent
+      ports:
+        - { port: 8081, protocol: TCP }
+---
+# Agents may talk to marshal and to cluster DNS, nothing else. Without this, HTTPS_PROXY is a
+# request the agent can ignore.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-egress
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: bot-marshal/agent, operator: Exists }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: marshal
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }

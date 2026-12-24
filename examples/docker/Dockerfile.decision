@@ -1,0 +1,150 @@
+# syntax=docker/dockerfile:1
+#
+# marshal with its decision model inside the image.
+#
+#   --target runtime    marshal and ONNX Runtime 1.32 (CPU). Bring your own model directory.
+#   --target model      the 8-bit Laya model alone, at the image's root, for a Kubernetes
+#                       image volume beside the runtime image.
+#   (default)           marshal, ONNX Runtime and Laya's English checkpoint exported to ONNX
+#                       and quantized to 8 bits, under /opt/bot-marshal/models/laya-q8.
+#
+# Everything fetched is pinned: the ONNX Runtime wheel by SHA-256, Laya's exporter by git
+# commit, the checkpoint by Hugging Face commit (and each weight file by the SHA-256 that commit
+# records), and the export toolchain to the versions Laya's own CI uses. The model stage checks
+# the export against PyTorch before quantizing it. The model's own digests, which
+# `decision.models.<name>.files` needs, are written to /opt/bot-marshal/models/laya-q8.yaml.
+#
+# docs/kubernetes.md and docs/configuration/decision-models.md describe how to use it.
+
+ARG RUST_IMAGE=rust:1-slim-trixie
+ARG PYTHON_IMAGE=python:3.12-slim-trixie
+ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian13:nonroot
+
+# ---------------------------------------------------------------------------------------------
+# marshal itself, built as Dockerfile.distroless builds it: Debian 13 glibc, matching the
+# runtime image.
+FROM ${RUST_IMAGE} AS build
+WORKDIR /src
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends pkg-config \
+ && rm -rf /var/lib/apt/lists/*
+COPY . .
+RUN cargo build --release --locked --bin marshal \
+ && install -d -m 0700 -o 65532 -g 65532 /runtime/var/lib/bot-marshal
+
+# ---------------------------------------------------------------------------------------------
+# ONNX Runtime's shared library, taken from Microsoft's PyPI wheel. The CPU build only: GPU
+# builds need a CUDA base image and are not made here.
+FROM ${PYTHON_IMAGE} AS onnxruntime
+ARG TARGETARCH
+COPY <<'PY' /fetch_ort.py
+import hashlib, os, sys, urllib.request, zipfile
+
+WHEELS = {
+    "amd64": ("https://files.pythonhosted.org/packages/92/74/1f7c51522822e93aa91f633ebcd75688e2deebeca5901b2e6da8a8c5ad7c/onnxruntime-1.32.0-cp313-cp313-manylinux_2_28_x86_64.whl",
+              "02ea12a28c069ea8510093d95a7f6ff8126bfd9fc5c0d3381c03b80fb2b424ba"),
+    "arm64": ("https://files.pythonhosted.org/packages/96/c7/26be6be3ebe42597a521645a7bb18701ce0716af87af0cd2c9281d2e84a5/onnxruntime-1.32.0-cp313-cp313-manylinux_2_28_aarch64.whl",
+              "54d02baff2df38777b4c3cc7af326406fe8b8a48f54720f4c446d2d327920a79"),
+}
+arch = sys.argv[1] or "amd64"
+if arch not in WHEELS:
+    sys.exit(f"no ONNX Runtime wheel pinned for {arch}")
+url, want = WHEELS[arch]
+data = urllib.request.urlopen(url, timeout=300).read()
+got = hashlib.sha256(data).hexdigest()
+if got != want:
+    sys.exit(f"ONNX Runtime wheel digest {got} is not the pinned {want}")
+with open("/tmp/ort.whl", "wb") as f:
+    f.write(data)
+os.makedirs("/out", exist_ok=True)
+name = "onnxruntime/capi/libonnxruntime.so.1.32.0"
+with zipfile.ZipFile("/tmp/ort.whl") as z, open("/out/libonnxruntime.so.1.32.0", "wb") as out:
+    out.write(z.read(name))
+PY
+RUN python3 -I /fetch_ort.py "${TARGETARCH}"
+
+# ---------------------------------------------------------------------------------------------
+# Laya's English checkpoint, exported to ONNX with Laya's own exporter and quantized to 8 bits.
+FROM ${PYTHON_IMAGE} AS export
+ARG LAYA_COMMIT=94d7f2cbfff46b796ca8bd487179f02a952cd4dd
+ARG LAYA_REPO=convaiinnovations/laya
+ARG LAYA_REVISION=55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/*
+RUN git init -q /laya \
+ && git -C /laya remote add origin https://github.com/NandhaKishorM/laya \
+ && git -C /laya fetch -q --depth 1 origin "${LAYA_COMMIT}" \
+ && git -C /laya checkout -q FETCH_HEAD \
+ && test "$(git -C /laya rev-parse HEAD)" = "${LAYA_COMMIT}"
+# The toolchain Laya's own CI exports with (laya-rust/tools/requirements-regen.txt at that
+# commit), with CPU-only torch.
+RUN python3 -m pip install --no-cache-dir "torch==2.14.0" --index-url https://download.pytorch.org/whl/cpu \
+ && python3 -m pip install --no-cache-dir -r /laya/laya-rust/tools/requirements-regen.txt
+COPY <<'PY' /fetch_checkpoint.py
+import fnmatch, hashlib, os, sys
+from huggingface_hub import HfApi, snapshot_download
+
+repo, revision, dest = sys.argv[1:]
+patterns = ["rl_agent_config.json", "model.safetensors", "tokenizer/*", "encoder/*"]
+snapshot_download(repo, revision=revision, local_dir=dest, allow_patterns=patterns)
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+# A commit fixes each large file's SHA-256 (its LFS pointer); check the bytes against it.
+checked = []
+for entry in HfApi().list_repo_tree(repo, revision=revision, recursive=True):
+    lfs = getattr(entry, "lfs", None)
+    path = getattr(entry, "path", "")
+    if lfs is None or not any(fnmatch.fnmatch(path, p) for p in patterns):
+        continue
+    local = os.path.join(dest, path)
+    want = lfs["sha256"] if isinstance(lfs, dict) else lfs.sha256
+    got = sha256(local)
+    if got != want:
+        sys.exit(f"{path}: SHA-256 {got} is not the {want} that {repo}@{revision} records")
+    checked.append(path)
+if "model.safetensors" not in checked:
+    sys.exit("model.safetensors was not checked against the commit's digest")
+print("checked against the commit:", ", ".join(sorted(checked)))
+PY
+RUN python3 -I /fetch_checkpoint.py "${LAYA_REPO}" "${LAYA_REVISION}" /work/laya-english
+# Export, checking the ONNX graph against PyTorch across shapes (--verify), then quantize. ONNX
+# writes the weight file mode 0600; marshal runs as uid 65532, so every file is made readable.
+RUN python3 /laya/laya-rust/tools/export_onnx.py /work/laya-english --out /work/onnx --verify
+COPY scripts/quantize-decision-model.py /quantize.py
+RUN mkdir -p /models \
+ && python3 -I /quantize.py /work/onnx/laya-english /models/laya-q8 > /models/files.txt \
+ && { echo "# decision.models entry for the model in this image."; \
+      echo "laya-q8:"; \
+      echo "  dir: /opt/bot-marshal/models/laya-q8"; \
+      sed 's/^/  /' /models/files.txt; } > /models/laya-q8.yaml \
+ && rm /models/files.txt \
+ && chmod -R a=rX /models \
+ && cat /models/laya-q8.yaml
+
+# ---------------------------------------------------------------------------------------------
+# The model alone. Its files sit at the root, with laya-q8.yaml beside them.
+FROM scratch AS model
+COPY --from=export /models/laya-q8/ /
+COPY --from=export /models/laya-q8.yaml /laya-q8.yaml
+
+# ---------------------------------------------------------------------------------------------
+# marshal and ONNX Runtime, no model.
+FROM ${RUNTIME_IMAGE} AS runtime
+COPY --from=build /runtime/ /
+COPY --from=build /src/target/release/marshal /marshal
+COPY --from=onnxruntime /out/libonnxruntime.so.1.32.0 /opt/onnxruntime/libonnxruntime.so.1.32.0
+# decision.runtime.library, when set, wins over this.
+ENV ORT_DYLIB_PATH=/opt/onnxruntime/libonnxruntime.so.1.32.0
+ENTRYPOINT ["/marshal"]
+
+# ---------------------------------------------------------------------------------------------
+# The default: marshal, ONNX Runtime and the 8-bit Laya model.
+FROM runtime AS laya-q8
+COPY --from=export /models/ /opt/bot-marshal/models/

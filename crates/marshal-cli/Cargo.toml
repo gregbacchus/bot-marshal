@@ -35,6 +35,7 @@ marshal-proxy.workspace = true
 marshal-http.workspace = true
 marshal-llm.workspace = true
 marshal-imap.workspace = true
+marshal-decide.workspace = true
 async-trait.workspace = true
 rustls.workspace = true
 marshal-audit.workspace = true

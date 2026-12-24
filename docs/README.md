@@ -28,10 +28,12 @@ Start here if you are new; each page below stands on its own once you have.
 | Use native decision models to judge or route requests | [Decision APIs](configuration/decision-apis.md) |
 | Judge requests with an LLM | [AI judge](configuration/policy-layers.md#judge) |
 | Let an agent read my mail without seeing sign-in codes or identity documents | [Mailbox access](configuration/mail.md) and [Gmail or Outlook login](configuration/mail.md#logging-in-to-the-mail-server) |
+| Run a decision model locally, with no model server, and offer it to other programs and agents | [Embedded decision models](configuration/decision-models.md) |
 | Investigate a decision or roll out a policy gradually | [Audit log](observability.md#the-audit-log) and [warn mode](operations.md#rolling-it-out) |
 | Set or filter request headers | [Header transforms](configuration/transforms.md#header-transforms) |
 | Limit response bodies | [Response size limits](configuration/transforms.md#response-size-limits) |
 | Check service health or reload policy | [Management API and reload](operations.md) |
+| Run marshal and its decision model in Kubernetes | [Kubernetes](kubernetes.md) |
 | Understand streaming and buffering costs | [Streaming](concepts.md#bodies-stream-by-default) |
 
 ## Reference
@@ -52,6 +54,7 @@ Start here if you are new; each page below stands on its own once you have.
   * [Secret injection examples](configuration/secret-injection-examples.md) — provider cookbook.
   * [Identity](configuration/identity.md) — which agent is connecting, and `marshal run`.
   * [Mailbox access](configuration/mail.md) — filtered, read-only IMAP access for agents.
+  * [Embedded decision models](configuration/decision-models.md) — a System One model run inside marshal, and its `/v1/systemone` endpoint.
 
 ## Running it
 
@@ -60,6 +63,8 @@ Start here if you are new; each page below stands on its own once you have.
 * **[Operations](operations.md)** — the management API, hot reload, and rolling default-deny
   out with warn mode.
 * **[Production](production.md)** — running as a dedicated service user under systemd.
+* **[Kubernetes](kubernetes.md)** — images with the decision model, listeners, network policy and
+  volume permissions in a cluster.
 
 * **[Troubleshooting](troubleshooting.md)** — startup, trust, attribution, policy and OAuth failures.
 

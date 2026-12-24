@@ -1,0 +1,33 @@
+# A stand-in agent: curl, sent through marshal on its own port, trusting marshal's CA.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: agent
+  labels:
+    bot-marshal/agent: agent
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: agent
+      image: curlimages/curl:latest
+      command: ["sleep", "infinity"]
+      env:
+        - { name: HTTPS_PROXY, value: "http://marshal:8081" }
+        - { name: HTTP_PROXY, value: "http://marshal:8081" }
+        - { name: CURL_CA_BUNDLE, value: /etc/marshal-ca/ca.crt }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      volumeMounts:
+        - { name: marshal-ca, mountPath: /etc/marshal-ca, readOnly: true }
+  volumes:
+    # The certificate only. The key stays in marshal-ca, which agents never mount.
+    - name: marshal-ca
+      configMap: { name: marshal-ca-cert }

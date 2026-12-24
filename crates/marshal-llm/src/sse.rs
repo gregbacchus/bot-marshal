@@ -393,15 +393,30 @@ mod tests {
             "data: [DONE]\n\n",
         );
         let out = s.rewrite(chunk);
-        assert!(
-            out.contains("\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":0"),
-            "{out}"
-        );
-        assert!(out.contains("\"content_block\":{\"id\":\"call_1\""), "{out}");
-        assert!(out.contains("\"index\":1,\"type\":\"content_block_start\""), "{out}");
-        let text_stop = out.find("data: {\"index\":0}").unwrap();
-        let tool_stop = out.find("data: {\"index\":1}").unwrap();
-        let message_delta = out.find("event: message_delta").unwrap();
+        // Compared as parsed JSON, not as text: key order is serde_json's business, and it
+        // differs with the `preserve_order` feature another crate in the build may turn on.
+        let events: Vec<(String, Value)> = out
+            .split("\n\n")
+            .filter_map(|frame| {
+                let event = frame.lines().find_map(|l| l.strip_prefix("event: "))?;
+                let data = frame.lines().find_map(|l| l.strip_prefix("data: "))?;
+                Some((event.to_owned(), serde_json::from_str(data).ok()?))
+            })
+            .collect();
+        let position = |pred: &dyn Fn(&str, &Value) -> bool| {
+            events.iter().position(|(e, d)| pred(e, d)).unwrap_or_else(|| panic!("{out}"))
+        };
+        position(&|e, d| {
+            e == "content_block_start"
+                && d["index"] == 0
+                && d["content_block"] == serde_json::json!({"type": "text", "text": ""})
+        });
+        position(&|e, d| {
+            e == "content_block_start" && d["index"] == 1 && d["content_block"]["id"] == "call_1"
+        });
+        let text_stop = position(&|e, d| e == "content_block_stop" && d["index"] == 0);
+        let tool_stop = position(&|e, d| e == "content_block_stop" && d["index"] == 1);
+        let message_delta = position(&|e, _| e == "message_delta");
         assert!(text_stop < message_delta && tool_stop < message_delta, "{out}");
         assert!(out.ends_with("event: message_stop\ndata: {}\n\n"), "{out}");
     }

@@ -5,7 +5,7 @@ Guidance for AI agents and humans working on the `bot-marshal` codebase.
 ## What this is
 
 An egress firewall for AI agents: a MITM proxy that enforces default-deny per-request policy,
-injects credentials at the boundary, and audits everything. Rust workspace, fifteen crates.
+injects credentials at the boundary, and audits everything. Rust workspace, sixteen crates.
 See [docs/concepts.md](docs/concepts.md) for the model, and
 [docs/roadmap.md](docs/roadmap.md#architecture) for what each crate does.
 
@@ -70,6 +70,7 @@ proposing a change to it.
   set is **not** sealed at startup ([ADR-0029](docs/adr/0029-the-redaction-set-is-learned-at-runtime.md)): any code that obtains a credential at runtime must
   call `Redactor::learn` *before* that value can reach a sink. Forgetting to is silent.
 * **Mail reaches an agent only through the mail filter, and every failure withholds.** ([ADR-0046](docs/adr/0046-mail-access-is-filtered-per-message-and-fails-closed.md)) Any IMAP item that reveals message content is answered from what `MailFilter` allows; an error, timeout or invalid answer serves a placeholder, never the original. Content searches drop hits the agent could not read.
+* **An embedded decision model loads only files whose SHA-256 the config names, from ONNX Runtime the operator points at.** ([ADR-0047](docs/adr/0047-embedded-decision-models-load-a-pinned-checkpoint-on-a-runtime-library.md)) Nothing is downloaded or linked at build time. A missing or mismatched file, or a named device the library lacks, stops marshal from starting.
 * **The explicit HTTP proxy and SOCKS5 frontends converge on one request representation.** ([ADR-0008](docs/adr/0008-interception-is-mandatory.md)) Do not special-case the
   ingress mode downstream of that convergence.
 
@@ -104,6 +105,7 @@ When you change something, update the matching page:
 | a management API endpoint or response shape | [docs/operations.md](docs/operations.md) |
 | capture modes, nftables, DNS, the upstream guard | [docs/capture.md](docs/capture.md) |
 | service layout, systemd, file permissions | [docs/production.md](docs/production.md) |
+| Kubernetes, and the images with ONNX Runtime and the model | [docs/kubernetes.md](docs/kubernetes.md) |
 | the request lifecycle, or an invariant above | [docs/concepts.md](docs/concepts.md) **and** this file |
 | a milestone completed, or a decision not to build something | [docs/roadmap.md](docs/roadmap.md) |
 | a decision that constrains future work (see below) | a new ADR in [docs/adr/](docs/adr/) |

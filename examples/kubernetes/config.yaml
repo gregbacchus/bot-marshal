@@ -1,0 +1,67 @@
+# marshal's configuration for the Deployment in marshal.yaml. Mounted at
+# /etc/bot-marshal/config.yaml; profiles/ comes from its own ConfigMap beside it.
+
+listeners:
+  explicit:
+    # One port per agent, so listener_port identity can tell them apart and a NetworkPolicy
+    # can stop one agent using another's port (see marshal.yaml). Pod IPs change, so source_ip
+    # identity does not suit a Deployment.
+    listen: ["0.0.0.0:8081"]
+  management:
+    # Bound beyond loopback so the kubelet's probes reach /v1/healthz. Health and metrics need no
+    # key; reload and identities need the bearer key from the marshal-env Secret.
+    listen: "0.0.0.0:9092"
+    api_key_env: MARSHAL_MANAGEMENT_KEY
+
+tls:
+  ca_cert: /etc/bot-marshal/ca/ca.crt
+  ca_key: /etc/bot-marshal/ca/ca.key
+
+upstream:
+  deny_cidrs:
+    - "169.254.0.0/16"
+    - "127.0.0.0/8"
+    - "::1/128"
+  # Agents reach public APIs only, never cluster-internal addresses through the proxy.
+  allow_private: false
+
+# A subdirectory of the volume, so marshal creates it 0700 itself. Only interactive OAuth2
+# enrolment needs it; drop it and the PersistentVolumeClaim if you use none.
+state_dir: /var/lib/bot-marshal/state
+
+# Unattributed traffic: nothing allowed.
+profile:
+  default_action: deny
+
+identities:
+  resolvers:
+    - type: listener_port
+      map:
+        - { port: 8081, identity: agent, profile: agent }
+  unidentified:
+    action: allow_with_profile
+
+decision:
+  runtime:
+    # The image sets ORT_DYLIB_PATH, so no library is named here.
+    device: cpu
+    # ONNX Runtime sizes its pool from the cores it can see, not the pod's CPU limit. Match this
+    # to the limit in marshal.yaml.
+    threads: 2
+  models:
+    # Copy this entry from /opt/bot-marshal/models/laya-q8.yaml in the image you run. The
+    # digests below are placeholders: marshal refuses to start until they match the files.
+    laya-q8:
+      dir: /opt/bot-marshal/models/laya-q8
+      files:
+        model.onnx: 0000000000000000000000000000000000000000000000000000000000000000
+        model.onnx.data: 0000000000000000000000000000000000000000000000000000000000000000
+        rl_agent_config.json: 0000000000000000000000000000000000000000000000000000000000000000
+        tokenizer/tokenizer.json: 0000000000000000000000000000000000000000000000000000000000000000
+        tokenizer/tokenizer_config.json: 0000000000000000000000000000000000000000000000000000000000000000
+  serve:
+    # Other pods reach the model through the proxy, over HTTPS, with a profile that allows
+    # this host. The plain-HTTP listener stays on loopback, for containers in this pod.
+    proxy_hosts: [systemone.marshal.internal]
+    listen: "127.0.0.1:8090"
+    api_key_env: MARSHAL_DECISION_KEY
