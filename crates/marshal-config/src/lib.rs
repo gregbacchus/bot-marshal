@@ -9,6 +9,7 @@ pub mod duration;
 pub mod env_file;
 pub mod layer;
 pub mod load;
+pub mod mail;
 pub mod model;
 pub mod validate;
 mod yaml;

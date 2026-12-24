@@ -888,6 +888,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
+name = "hashify"
+version = "0.2.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd1246c0e5493286aeb2dde35b1f4eb9c4ce00e628641210a5e553fc001a1f26"
+dependencies = [
+ "indexmap",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1403,6 +1415,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "mail-parser"
+version = "0.11.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ec00bda90c6e645a54506c630c2820cd6b1890cfd2b0a169b50f74b2b8c7c86"
+dependencies = [
+ "encoding_rs",
+ "hashify",
+]
+
+[[package]]
 name = "marshal-audit"
 version = "0.12.0"
 dependencies = [
@@ -1431,6 +1453,7 @@ dependencies = [
  "marshal-core",
  "marshal-dns",
  "marshal-http",
+ "marshal-imap",
  "marshal-judge",
  "marshal-launch",
  "marshal-llm",
@@ -1513,6 +1536,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "marshal-imap"
+version = "0.12.0"
+dependencies = [
+ "async-trait",
+ "futures",
+ "mail-parser",
+ "marshal-config",
+ "marshal-core",
+ "marshal-http",
+ "marshal-mail",
+ "moka",
+ "rustls",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+]
+
+[[package]]
 name = "marshal-judge"
 version = "0.12.0"
 dependencies = [
@@ -1559,6 +1602,26 @@ dependencies = [
  "marshal-core",
  "serde",
  "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "marshal-mail"
+version = "0.12.0"
+dependencies = [
+ "async-trait",
+ "mail-parser",
+ "marshal-config",
+ "marshal-core",
+ "marshal-http",
+ "moka",
+ "regex",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
  "tracing",

@@ -5,7 +5,7 @@ Guidance for AI agents and humans working on the `bot-marshal` codebase.
 ## What this is
 
 An egress firewall for AI agents: a MITM proxy that enforces default-deny per-request policy,
-injects credentials at the boundary, and audits everything. Rust workspace, thirteen crates.
+injects credentials at the boundary, and audits everything. Rust workspace, fifteen crates.
 See [docs/concepts.md](docs/concepts.md) for the model, and
 [docs/roadmap.md](docs/roadmap.md#architecture) for what each crate does.
 
@@ -69,6 +69,7 @@ proposing a change to it.
   path and header *names* only. The `Redactor` enforces this at the emission boundary, and its
   set is **not** sealed at startup ([ADR-0029](docs/adr/0029-the-redaction-set-is-learned-at-runtime.md)): any code that obtains a credential at runtime must
   call `Redactor::learn` *before* that value can reach a sink. Forgetting to is silent.
+* **Mail reaches an agent only through the mail filter, and every failure withholds.** ([ADR-0046](docs/adr/0046-mail-access-is-filtered-per-message-and-fails-closed.md)) Any IMAP item that reveals message content is answered from what `MailFilter` allows; an error, timeout or invalid answer serves a placeholder, never the original. Content searches drop hits the agent could not read.
 * **The explicit HTTP proxy and SOCKS5 frontends converge on one request representation.** ([ADR-0008](docs/adr/0008-interception-is-mandatory.md)) Do not special-case the
   ingress mode downstream of that convergence.
 
@@ -97,6 +98,7 @@ When you change something, update the matching page:
 | a transform, secret source, or buffering rule | [docs/configuration/transforms.md](docs/configuration/transforms.md) |
 | an OAuth2 grant, in-band capture, or the token cache | [docs/configuration/oauth2.md](docs/configuration/oauth2.md) |
 | an identity resolver, or `marshal run` | [docs/configuration/identity.md](docs/configuration/identity.md) |
+| the IMAP listener or the mail filter | [docs/configuration/mail.md](docs/configuration/mail.md) |
 | a CLI flag, subcommand, or env var | [docs/cli.md](docs/cli.md) |
 | log fields, levels, sinks, formats, metrics | [docs/observability.md](docs/observability.md) |
 | a management API endpoint or response shape | [docs/operations.md](docs/operations.md) |

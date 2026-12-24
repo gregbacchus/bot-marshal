@@ -35,6 +35,10 @@ request_transforms:
       rules: [{ host: "api.example.com" }]
 ```
 
+An IMAP account's `upstream.auth.source` takes the same source, to log marshal in to a
+mailbox with `XOAUTH2`; there the name is always `imap-<account>`. See
+[Mailbox access](mail.md#logging-in-to-the-mail-server).
+
 It is a **source**, not an injection kind, so it composes with all five: `bearer` is what
 almost every API wants, but a service expecting its token on `X-Api-Key` works too, with no
 special case. See [ADR-0030](../adr/0030-oauth2-is-a-secret-source.md).

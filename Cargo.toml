@@ -26,6 +26,8 @@ marshal-dns = { path = "crates/marshal-dns" }
 marshal-audit = { path = "crates/marshal-audit" }
 marshal-http = { path = "crates/marshal-http" }
 marshal-llm = { path = "crates/marshal-llm" }
+marshal-mail = { path = "crates/marshal-mail" }
+marshal-imap = { path = "crates/marshal-imap" }
 
 # runtime
 tokio = { version = "1.53", features = ["rt-multi-thread", "net", "io-util", "io-std", "macros", "signal", "time", "sync", "fs"] }
@@ -79,6 +81,9 @@ libc = "0.2.189"
 # body decoding (decode-only: nothing here ever compresses)
 flate2 = "1"
 brotli-decompressor = "5"
+
+# mail parsing (MIME structure and decoded text for the mail filter)
+mail-parser = { version = "0.11", features = ["full_encoding"] }
 
 # observability + errors
 tracing = "0.1"

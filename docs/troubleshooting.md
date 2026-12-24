@@ -116,6 +116,19 @@ these are explicit options, not automatically discovered API requirements.
 proxy's access cache. `logout` removes disk state but is not provider revocation and does not
 clear another process's cached grant. See [OAuth2](configuration/oauth2.md#what-this-costs).
 
+## An agent cannot read mail
+
+| symptom | check and remedy |
+|---|---|
+| agent login gets `NO [AUTHENTICATIONFAILED]` | the agent must log in with the account name under `listeners.imap.accounts` and the value of its `login_token_env`, not the mailbox password |
+| agent login gets `NO [UNAVAILABLE]` | marshal could not log in to the mail server; the `mail server login failed` log line says why. For OAuth2, run `marshal secrets oauth status` and, if needed, `marshal secrets oauth login imap-<account>`; `marshal secrets oauth refresh imap-<account>` checks the token endpoint |
+| `does not offer AUTH=XOAUTH2` | the server or account does not accept OAuth2 logins; check the host and port, or use `mechanism: login` with an app password where the provider allows one |
+| the token endpoint is refused as a blocked address | the token endpoint passes the [upstream guard](capture.md#the-upstream-guard); a public provider never needs a change here |
+| every message is a placeholder saying it "could not be checked safely" | the decision service is unreachable, slow or answering in the wrong shape; the `mail withheld: classification failed` log line names the failure. Check `filter.classifier.base_url` and that the model is downloaded |
+| `NO [CANNOT]` on a write | the mailbox is read-only except for the mailboxes under `writes`; the refusal lists them |
+
+See [Mailbox access](configuration/mail.md).
+
 ## A config edit has no effect
 
 Check [the reload table](operations.md#what-reload-changes). Env-file values, listener settings,

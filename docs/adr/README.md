@@ -57,6 +57,7 @@ later, so a future change is made knowingly rather than by accident.
 | [0043](0043-judge-mechanism-and-wire-dialect-are-separate.md) | Judge mechanism, wire dialect and service are separate settings | Superseded by [0044](0044-judge-dialect-selects-the-implementation.md) |
 | [0044](0044-judge-dialect-selects-the-implementation.md) | The judge dialect selects its implementation directly | Accepted |
 | [0045](0045-reject-duplicate-yaml-keys.md) | Reject duplicate YAML mapping keys | Accepted |
+| [0046](0046-mail-access-is-filtered-per-message-and-fails-closed.md) | Mail access is filtered per message by content, and fails closed | Proposed |
 
 ## Writing a new one
 
