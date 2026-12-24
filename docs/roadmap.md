@@ -19,6 +19,7 @@ audited separately.
 | M7 | Management API, hot reload, warn mode, metrics | done² |
 | M8 | OAuth2 credential acquisition | done³ |
 | M9 | LLM model routing, OpenAI/Anthropic translation and native decision APIs | done |
+| M10 | Agent mailbox access: filtering IMAP listener, System One mail classification, redaction, moderated drafts | in progress⁴ |
 
 ¹ Transparent (nftables REDIRECT) capture was removed after M6 — see
 [Removed](#removed) below. The DNS resolver remains; its direct HTTP/TLS ingress limitation is listed below.
@@ -35,6 +36,12 @@ so an untrusted agent cannot redeem its own code
 [`oauth login --wait`/`--run`](cli.md#marshal-secrets-oauth-login-name---wait----run----cmd),
 which learns a credential whose OAuth application marshal does not control by observing a real
 login ([ADR-0034](adr/0034-bootstrap-capture-reads-the-token-exchange.md)).
+
+⁴ The mail filter (`marshal-mail`) is built and tested: rules, System One classification
+through a local decision service, redaction, withheld-message placeholders and draft
+moderation, all failing closed — see [ADR-0046](adr/0046-mail-access-is-filtered-per-message-and-fails-closed.md).
+It is not yet reachable from `marshal.yaml`: the IMAP listener that serves it is next, then an
+in-process model in place of the HTTP decision service.
 
 ## Removed
 
@@ -108,6 +115,7 @@ without a network.
 | `marshal-secrets` | env/file/oauth2 sources, TTL cache, token store, in-band and bootstrap capture, injection and redaction |
 | `marshal-judge` | the LLM judge layer: providers, structured verdicts, cache, breaker |
 | `marshal-llm` | model-table routing, OpenAI/Anthropic JSON and SSE translation, and native System One decision routing |
+| `marshal-mail` | the mail filter: rules, System One mail classification, redaction, withheld-message placeholders, draft moderation |
 | `marshal-launch` | `marshal run`: netns and cgroup isolation, identity registration |
 | `marshal-http` | the upstream guard, and the one-shot client for calls marshal makes as itself |
 | `marshal-proxy` | listeners, CONNECT, SOCKS5, MITM, streaming |

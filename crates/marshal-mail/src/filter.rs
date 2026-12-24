@@ -1,0 +1,496 @@
+//! Rules, classifier and redaction combined into one decision per message.
+
+use std::sync::Arc;
+
+use marshal_config::mail::{MailAction, MailClassifierConfig, MailFilterConfig, MailRedaction};
+use sha2::{Digest, Sha256};
+
+use crate::classify::{ClassifyError, MailClassifier, SystemOneMailClassifier};
+use crate::message::MailView;
+use crate::redact::{Redactions, redact_text};
+use crate::rules::{CompiledRules, RuleError};
+use crate::synth;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Outcome {
+    /// Served unchanged.
+    Allow,
+    /// Served as a rebuilt text-only message with codes, links, card numbers and
+    /// attachments removed.
+    Redact,
+    /// Replaced by a placeholder.
+    Block,
+}
+
+impl Outcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Allow => "allow",
+            Self::Redact => "redact",
+            Self::Block => "block",
+        }
+    }
+}
+
+/// Why a message got its outcome. Never carries message content: these go to the audit log.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Reason {
+    Rule {
+        rule: String,
+    },
+    Category {
+        name: String,
+        probability: f64,
+        action: MailAction,
+    },
+    Redacted {
+        codes: usize,
+        links: usize,
+        cards: usize,
+        attachments: usize,
+    },
+    /// The message could not be classified, so it is withheld. `kind` names the failure.
+    Unclassified {
+        kind: &'static str,
+    },
+    /// A draft failed a check that is not a category: size, attachments, or drafts off.
+    Refused {
+        check: &'static str,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct Verdict {
+    pub outcome: Outcome,
+    pub reasons: Vec<Reason>,
+    /// SHA-256 of the message bytes, hex. Identifies the message in logs without content.
+    pub content_id: String,
+    /// For a blocked message: what its placeholder says.
+    pub notice: Option<Notice>,
+}
+
+/// What a placeholder tells the agent about the message it replaces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    /// Completes "withheld because ...". Generic when reasons are not shown.
+    pub reason: String,
+    /// The original subject, when it was checked and found not sensitive.
+    pub subject: Option<String>,
+}
+
+/// Whether an agent-written draft may be stored.
+#[derive(Debug, Clone)]
+pub struct DraftVerdict {
+    pub accepted: bool,
+    pub reasons: Vec<Reason>,
+    pub content_id: String,
+    /// Human-readable labels of what failed, for the refusal the agent sees.
+    pub failed: Vec<String>,
+}
+
+impl DraftVerdict {
+    /// The text of the refusal. Names what failed, never the draft's content.
+    pub fn refusal(&self) -> String {
+        format!(
+            "bot-marshal refused this draft because it appears to contain {}. Remove that and \
+             try again; this attempt has been logged",
+            self.failed.join(", ")
+        )
+    }
+}
+
+const GENERIC_REASON: &str = "it may contain sign-in, identity or other restricted information";
+const UNCLASSIFIED_REASON: &str = "it could not be checked safely, so it is withheld by default";
+
+#[derive(Debug, thiserror::Error)]
+pub enum BuildError {
+    #[error(transparent)]
+    Rules(#[from] RuleError),
+    #[error("classifier: {0}")]
+    Classifier(String),
+    #[error("categories[{index}]: {reason}")]
+    Category { index: usize, reason: String },
+    #[error("classifier: rules_only requires i_understand_unmatched_mail_is_allowed: true")]
+    RulesOnlyUnacknowledged,
+    #[error("classifier.api_key_env: {0} is not set")]
+    MissingApiKey(String),
+}
+
+#[derive(Debug)]
+pub struct MailFilter {
+    config: MailFilterConfig,
+    rules: CompiledRules,
+    classifier: Option<Arc<dyn MailClassifier>>,
+    default_threshold: f64,
+    cache: moka::future::Cache<[u8; 32], Arc<Verdict>>,
+}
+
+impl MailFilter {
+    /// Build from config, including the System One client it names.
+    pub fn new(config: MailFilterConfig) -> Result<Self, BuildError> {
+        let classifier: Option<Arc<dyn MailClassifier>> = match &config.classifier {
+            MailClassifierConfig::SystemOne {
+                model,
+                base_url,
+                api_key_env,
+                allow_remote,
+                timeout,
+                max_chunk_chars,
+                max_chunks,
+                ..
+            } => {
+                let api_key = match api_key_env {
+                    Some(var) => Some(
+                        marshal_core::env::var(var)
+                            .ok_or_else(|| BuildError::MissingApiKey(var.clone()))?,
+                    ),
+                    None => None,
+                };
+                Some(Arc::new(
+                    SystemOneMailClassifier::new(
+                        model.clone(),
+                        base_url,
+                        api_key,
+                        *allow_remote,
+                        *timeout,
+                        *max_chunk_chars,
+                        *max_chunks,
+                    )
+                    .map_err(BuildError::Classifier)?,
+                ))
+            }
+            MailClassifierConfig::RulesOnly { i_understand_unmatched_mail_is_allowed } => {
+                if !i_understand_unmatched_mail_is_allowed {
+                    return Err(BuildError::RulesOnlyUnacknowledged);
+                }
+                None
+            }
+        };
+        Self::build(config, classifier)
+    }
+
+    /// Build with a classifier supplied by the caller: tests, or an in-process model.
+    pub fn with_classifier(
+        config: MailFilterConfig,
+        classifier: Arc<dyn MailClassifier>,
+    ) -> Result<Self, BuildError> {
+        Self::build(config, Some(classifier))
+    }
+
+    fn build(
+        config: MailFilterConfig,
+        classifier: Option<Arc<dyn MailClassifier>>,
+    ) -> Result<Self, BuildError> {
+        let default_threshold = match &config.classifier {
+            MailClassifierConfig::SystemOne { threshold, .. } => *threshold,
+            MailClassifierConfig::RulesOnly { .. } => 1.0,
+        };
+        check_threshold(default_threshold).map_err(BuildError::Classifier)?;
+        if classifier.is_some() && config.categories.is_empty() {
+            return Err(BuildError::Category {
+                index: 0,
+                reason: "a classifier needs at least one category".into(),
+            });
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for (index, category) in config.categories.iter().enumerate() {
+            let invalid = |reason: &str| BuildError::Category { index, reason: reason.into() };
+            // The System One question-name rule: up to 100 ASCII letters, digits, `_`, `.`, `-`.
+            if category.name.is_empty()
+                || category.name.len() > 100
+                || !category.name.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+            {
+                return Err(invalid("name must be 1-100 of A-Z a-z 0-9 _ . -"));
+            }
+            if !seen.insert(category.name.as_str()) {
+                return Err(invalid("duplicate name"));
+            }
+            if category.question.trim().is_empty() {
+                return Err(invalid("question must not be empty"));
+            }
+            if let Some(t) = category.threshold {
+                check_threshold(t).map_err(|r| invalid(&r))?;
+            }
+        }
+        let rules = CompiledRules::new(&config.rules)?;
+        let cache = moka::future::Cache::new(config.cache_entries);
+        Ok(Self { config, rules, classifier, default_threshold, cache })
+    }
+
+    /// Decide what to serve for these message bytes.
+    pub async fn decide(&self, raw: &[u8]) -> Arc<Verdict> {
+        let key: [u8; 32] = Sha256::digest(raw).into();
+        if let Some(hit) = self.cache.get(&key).await {
+            return hit;
+        }
+        let content_id = hex(&key);
+        let (verdict, cacheable) = self.evaluate(raw, content_id).await;
+        let verdict = Arc::new(verdict);
+        tracing::info!(
+            target: "marshal::mail",
+            content_id = %verdict.content_id,
+            outcome = verdict.outcome.as_str(),
+            reasons = ?verdict.reasons,
+            "mail decision"
+        );
+        if cacheable {
+            self.cache.insert(key, verdict.clone()).await;
+        }
+        verdict
+    }
+
+    async fn evaluate(&self, raw: &[u8], content_id: String) -> (Verdict, bool) {
+        let Some(view) = MailView::parse(raw) else {
+            let notice = self.notice(UNCLASSIFIED_REASON.into(), None);
+            let verdict = Verdict {
+                outcome: Outcome::Block,
+                reasons: vec![Reason::Unclassified { kind: "unparseable" }],
+                content_id,
+                notice: Some(notice),
+            };
+            return (verdict, true);
+        };
+        if let Some(hit) = self.rules.matches(&view) {
+            let reason = if hit.builtin {
+                "it looks like sign-in or account-security mail".to_owned()
+            } else {
+                "it matched a rule the mailbox owner set for restricted mail".to_owned()
+            };
+            let subject = if hit.on_subject { None } else { self.visible_subject(&view).await };
+            let verdict = Verdict {
+                outcome: Outcome::Block,
+                reasons: vec![Reason::Rule { rule: hit.rule }],
+                content_id,
+                notice: Some(self.notice(reason, subject)),
+            };
+            return (verdict, true);
+        }
+
+        let mut reasons = Vec::new();
+        let mut outcome = Outcome::Allow;
+        // The highest-scoring blocking category names the reason.
+        let mut strongest: Option<(f64, String)> = None;
+        if let Some(classifier) = &self.classifier {
+            let scores = match classifier.score(&view, &self.config.categories).await {
+                Ok(scores) => scores,
+                Err(err) => return self.failed(&err, content_id),
+            };
+            for category in &self.config.categories {
+                let Some(&p) = scores.get(&category.name) else {
+                    let err = ClassifyError::Invalid(format!("no score for {}", category.name));
+                    return self.failed(&err, content_id);
+                };
+                if p >= category.threshold.unwrap_or(self.default_threshold) {
+                    let wanted = match category.action {
+                        MailAction::Block => Outcome::Block,
+                        MailAction::Redact => Outcome::Redact,
+                    };
+                    outcome = outcome.max(wanted);
+                    if wanted == Outcome::Block && strongest.as_ref().is_none_or(|(q, _)| p > *q) {
+                        strongest = Some((p, category.label()));
+                    }
+                    reasons.push(Reason::Category {
+                        name: category.name.clone(),
+                        probability: p,
+                        action: category.action,
+                    });
+                }
+            }
+        }
+        if outcome == Outcome::Block {
+            let label = strongest.map(|(_, label)| label).unwrap_or_default();
+            let subject = self.visible_subject(&view).await;
+            let notice = self.notice(format!("it appears to contain {label}"), subject);
+            return (Verdict { outcome, reasons, content_id, notice: Some(notice) }, true);
+        }
+
+        let redaction = &self.config.redaction;
+        if outcome == Outcome::Redact || redaction.always {
+            let (_, body) = redact_text(&view.text, redaction);
+            let (_, subject) = redact_text(&view.subject, redaction);
+            let attachments = if redaction.attachments { view.attachments.len() } else { 0 };
+            let found = Redactions {
+                codes: body.codes + subject.codes,
+                links: body.links + subject.links,
+                cards: body.cards + subject.cards,
+            };
+            if found.any() || attachments > 0 || outcome == Outcome::Redact {
+                outcome = Outcome::Redact;
+                reasons.push(Reason::Redacted {
+                    codes: found.codes,
+                    links: found.links,
+                    cards: found.cards,
+                    attachments: view.attachments.len(),
+                });
+            }
+        }
+        (Verdict { outcome, reasons, content_id, notice: None }, true)
+    }
+
+    fn notice(&self, reason: String, subject: Option<String>) -> Notice {
+        let reason = if self.config.placeholder.reason { reason } else { GENERIC_REASON.into() };
+        Notice { reason, subject }
+    }
+
+    /// The subject, if it may be shown on a placeholder. Every check must pass; any that
+    /// cannot be made hides it.
+    async fn visible_subject(&self, view: &MailView) -> Option<String> {
+        let subject = view.subject.trim();
+        if !self.config.placeholder.subject || subject.is_empty() {
+            return None;
+        }
+        let strict = MailRedaction::default();
+        if redact_text(subject, &strict).1.any() {
+            return None;
+        }
+        if let Some(classifier) = &self.classifier {
+            let alone = MailView { subject: subject.to_owned(), ..Default::default() };
+            let scores = classifier.score(&alone, &self.config.categories).await.ok()?;
+            for category in &self.config.categories {
+                let p = scores.get(&category.name)?;
+                if *p >= category.threshold.unwrap_or(self.default_threshold) {
+                    return None;
+                }
+            }
+        }
+        Some(subject.to_owned())
+    }
+
+    fn failed(&self, err: &ClassifyError, content_id: String) -> (Verdict, bool) {
+        tracing::warn!(target: "marshal::mail", content_id = %content_id, error = %err, "mail withheld: classification failed");
+        let verdict = Verdict {
+            outcome: Outcome::Block,
+            reasons: vec![Reason::Unclassified { kind: err.kind() }],
+            content_id,
+            notice: Some(self.notice(UNCLASSIFIED_REASON.into(), None)),
+        };
+        (verdict, !err.is_transient())
+    }
+
+    /// Check a draft the agent wants to store. Not cached: drafts are rewritten often and
+    /// each version is new content.
+    pub async fn moderate_draft(&self, raw: &[u8]) -> DraftVerdict {
+        let content_id = hex(&Sha256::digest(raw));
+        let drafts = &self.config.drafts;
+        let mut verdict =
+            DraftVerdict { accepted: false, reasons: Vec::new(), content_id, failed: Vec::new() };
+        let refuse = |verdict: &mut DraftVerdict, check: &'static str, label: &str| {
+            verdict.reasons.push(Reason::Refused { check });
+            verdict.failed.push(label.to_owned());
+        };
+        if !drafts.enabled {
+            refuse(&mut verdict, "drafts_disabled", "a draft, and drafts are turned off");
+        } else if raw.len() > drafts.max_bytes {
+            refuse(&mut verdict, "too_large", "more than the allowed draft size");
+        } else if let Some(view) = MailView::parse(raw) {
+            if !drafts.allow_attachments && !view.attachments.is_empty() {
+                refuse(&mut verdict, "attachments", "attachments");
+            }
+            // Links are not checked: an agent cannot see the tokens redaction hides, and
+            // legitimate drafts are full of links.
+            let checks = MailRedaction { links: false, ..MailRedaction::default() };
+            let text = format!("{}\n{}", view.subject, view.text);
+            let (_, found) = redact_text(&text, &checks);
+            if found.cards > 0 {
+                refuse(&mut verdict, "card_number", "a payment card number");
+            }
+            if found.codes > 0 {
+                refuse(&mut verdict, "code", "a code or PIN");
+            }
+            if let Some(classifier) = &self.classifier {
+                match classifier.score(&view, &drafts.categories).await {
+                    Ok(scores) => {
+                        for category in &drafts.categories {
+                            match scores.get(&category.name) {
+                                Some(p)
+                                    if *p
+                                        < category.threshold.unwrap_or(self.default_threshold) => {}
+                                Some(p) => {
+                                    verdict.reasons.push(Reason::Category {
+                                        name: category.name.clone(),
+                                        probability: *p,
+                                        action: MailAction::Block,
+                                    });
+                                    verdict.failed.push(category.label());
+                                }
+                                None => refuse(
+                                    &mut verdict,
+                                    "classifier_invalid_answer",
+                                    "content that could not be checked",
+                                ),
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        verdict.reasons.push(Reason::Unclassified { kind: err.kind() });
+                        verdict.failed.push("content that could not be checked".into());
+                    }
+                }
+            }
+        } else {
+            refuse(&mut verdict, "unparseable", "something that is not a valid message");
+        }
+        verdict.failed.dedup();
+        verdict.accepted = verdict.reasons.is_empty();
+        tracing::info!(
+            target: "marshal::mail",
+            content_id = %verdict.content_id,
+            accepted = verdict.accepted,
+            reasons = ?verdict.reasons,
+            "draft decision"
+        );
+        verdict
+    }
+
+    /// The bytes to serve for a message, given its verdict. `accessor` names who asked, for
+    /// the log line that every withheld message produces: the placeholder tells the agent
+    /// the attempt was logged, and this is that log.
+    pub fn render(&self, raw: &[u8], verdict: &Verdict, accessor: &str) -> Vec<u8> {
+        match verdict.outcome {
+            Outcome::Allow => raw.to_vec(),
+            Outcome::Block => {
+                tracing::warn!(
+                    target: "marshal::mail::access",
+                    accessor,
+                    content_id = %verdict.content_id,
+                    reasons = ?verdict.reasons,
+                    "withheld message requested"
+                );
+                let fallback;
+                let notice = match &verdict.notice {
+                    Some(notice) => notice,
+                    None => {
+                        fallback = self.notice(GENERIC_REASON.into(), None);
+                        &fallback
+                    }
+                };
+                synth::placeholder(raw, &verdict.content_id[..16], notice)
+            }
+            Outcome::Redact => match MailView::parse(raw) {
+                Some(view) => {
+                    let (text, _) = redact_text(&view.text, &self.config.redaction);
+                    let (subject, _) = redact_text(&view.subject, &self.config.redaction);
+                    synth::redacted(raw, &subject, &text, &view.attachments)
+                }
+                // Unreachable for a verdict this filter produced, but never serve the original.
+                None => synth::placeholder(
+                    raw,
+                    &verdict.content_id[..16],
+                    &self.notice(UNCLASSIFIED_REASON.into(), None),
+                ),
+            },
+        }
+    }
+}
+
+fn check_threshold(t: f64) -> Result<(), String> {
+    if t.is_finite() && t > 0.0 && t <= 1.0 {
+        Ok(())
+    } else {
+        Err("threshold must be greater than 0 and at most 1".into())
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
