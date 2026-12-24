@@ -44,11 +44,8 @@ jobs:
             python3 /c/python_reference.py /work/laya-english /c/cases.json | tee python.jsonl
       - name: Copy both exports out
         run: |
-          id=$(docker create laya-export:ci)
-          docker cp "$id:/work/onnx/laya-english" f32
-          docker cp "$id:/models/laya-q8" q8
-          docker rm "$id" > /dev/null
-          sudo chmod -R u+w,a+rX f32 q8
+          docker run --rm -v "$PWD:/out" laya-export:ci sh -c \
+            'cp -r /work/onnx/laya-english /out/f32 && cp -r /models/laya-q8 /out/q8 && chmod -R a+rwX /out/f32 /out/q8'
           ls -la f32 q8
       - name: marshal on each export
         run: |
