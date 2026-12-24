@@ -122,6 +122,14 @@ does not offer `AUTH=XOAUTH2`. It sends the token in the same command when the s
 You register an OAuth client with the provider; marshal cannot do that for you. Then you run
 `marshal secrets oauth login imap-<account>` once and approve access in a browser.
 
+Desktop mail apps don't ask you to register a client because their makers registered one and
+built its ID into the app; Thunderbird's [source](https://searchfox.org/comm-central/source/mailnews/base/src/OAuth2Providers.sys.mjs)
+says so, and asks others not to reuse its values. OAuth's Dynamic Client Registration
+([RFC 7591](https://www.rfc-editor.org/rfc/rfc7591)) would let marshal register itself, but
+Google does not offer it — its [discovery document](https://accounts.google.com/.well-known/openid-configuration)
+has no registration endpoint — and marshal does not implement it. Registering your own client
+is a one-time step; reusing another app's client ID would mean signing in as that app.
+
 **Gmail and Google Workspace.** IMAP is `imap.gmail.com`, port 993, and the scope for IMAP
 is `https://mail.google.com/`. In Google Cloud console, create an OAuth client of type
 *Desktop app*, and use the client ID and secret it gives you with the example above. Google
