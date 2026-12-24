@@ -244,7 +244,11 @@ On k3s 1.36.8 with a stand-in model of Laya's layout, from this page's manifests
   `OnRootMismatch` left it alone.
 
 The [Decision image](../.github/workflows/decision-image.yml) workflow builds the `-laya-q8` image
-with the real checkpoint and asks it two requests, directly and through the proxy. It checks that
-answers come back in the right shape, not that they are right: on its two test emails, one with a
-password and one about lunch, the 8-bit model's answers were close to even odds. Measure it on
-your own mail with `scripts/decision-eval.py` before relying on it.
+with the real checkpoint and asks it two requests, directly and through the proxy: an email with a
+password must score above 0.7 that it holds a credential, and one about lunch below 0.3. That is a
+check that the model works, not a measure of its accuracy; measure it on your own mail with
+`scripts/decision-eval.py` before relying on it.
+
+The 8-bit model needs a CPU it computes correctly on: see
+[Memory and speed](configuration/decision-models.md#memory-and-speed) for why its weights use 7
+bits.

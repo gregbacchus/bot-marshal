@@ -152,6 +152,16 @@ export. Real weights take the same memory; real speed varies with the CPU.
 
 Each extra unit of `concurrency` adds roughly the difference between the two columns.
 
+The 8-bit copy keeps its weights to 7 bits. With all 8, x86 CPUs without the VNNI instructions
+(older Intel, and AMD before Zen 4) saturate the arithmetic and every answer comes out near even
+odds. On GitHub's runners, with the real export, 8-bit weights answered at about 0.5 on an AMD
+EPYC 7763 and correctly on CPUs with VNNI; 7-bit weights answered correctly on both. A copy made
+with an older version of `scripts/quantize-decision-model.py` should be made again.
+
+On those runners the full-precision export gave the same answers as Laya's own Python to four
+decimal places. The 7-bit copy moved them a little: a message with a password scored 0.88 to 0.97
+that it held a credential (0.997 at full precision), and messages without one stayed under 0.03.
+
 ## Using it for mail
 
 Name the model in an IMAP account's classifier:

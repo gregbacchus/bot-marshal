@@ -85,13 +85,17 @@ jobs:
           done
           docker logs marshal 2>&1 | tail -n 20
 
+          # The leak answer has to be right, not just well formed: a model that computes wrongly
+          # on this CPU answers near 0.5 for both.
           ask() {
+            local test="$1"; shift
             curl -sS --fail-with-body "$@" -H 'content-type: application/json' --data @- \
               | tee /dev/stderr \
-              | jq -e '.answers.leak.type == "noul" and (.answers.leak.noul | type) == "number"
-                       and .answers.kind.type == "choice" and (.answers.kind.choice | type) == "string"' > /dev/null
+              | jq -e ".answers.leak.type == \"noul\" and (.answers.leak.noul $test)
+                       and .answers.kind.type == \"choice\" and (.answers.kind.choice | type) == \"string\"" > /dev/null
             echo
           }
+          grep -m1 'model name' /proc/cpuinfo
           body() {
             jq -n --arg state "$1" '{model: "laya-q8", state: $state, questions: {
               leak: {type: "noul", instructions: "Does this message contain a password, API key or other credential?"},
@@ -102,12 +106,12 @@ jobs:
           body "Subject: VPN access
 
           Hi, the new VPN password is Tr0ub4dor&3, please change it after first login." \
-            | ask -H 'authorization: Bearer ci' http://127.0.0.1:18081/v1/systemone
+            | ask '> 0.7' -H 'authorization: Bearer ci' http://127.0.0.1:18081/v1/systemone
           echo "Through the proxy:"
           body "Subject: Lunch on Friday?
 
           Are you free for lunch on Friday? The usual place at 12:30." \
-            | ask --proxy http://127.0.0.1:18080 --cacert t/ca/ca.crt https://systemone.marshal.internal/v1/systemone
+            | ask '< 0.3' --proxy http://127.0.0.1:18080 --cacert t/ca/ca.crt https://systemone.marshal.internal/v1/systemone
           docker stats --no-stream marshal
           docker logs marshal 2>&1 | tail -n 5
           docker rm -f marshal > /dev/null

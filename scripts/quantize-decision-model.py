@@ -10,6 +10,11 @@ cuts the model's memory to about a third. Answers can shift slightly, so check t
 model against the original on your own mail before relying on it (docs/configuration/
 decision-models.md shows how).
 
+The weights use 7 of the 8 bits (ONNX Runtime's reduce_range). With all 8, x86 CPUs without the
+VNNI instructions saturate the integer arithmetic: on an AMD EPYC 7763 the real Laya export then
+answered every question at even odds, while the same files answered correctly on CPUs with VNNI.
+With 7 bits it answered correctly on both.
+
 Needs `onnx` and `onnxruntime` (pip install onnx onnxruntime). Prints the SHA-256 of every
 output file in the shape `decision.models.<name>.files` takes.
 """
@@ -61,6 +66,8 @@ def main():
             cleaned,
             os.path.join(out, "model.onnx"),
             weight_type=QuantType.QInt8,
+            # See the docstring: 8-bit weights saturate on x86 CPUs without VNNI.
+            reduce_range=True,
             use_external_data_format=True,
         )
     for name in COPIED:
