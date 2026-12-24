@@ -122,6 +122,14 @@ controls for enforced containment; proxy settings alone route cooperative client
     [Mailbox access →](/configuration/mail/) ·
     [Gmail and Outlook login →](/configuration/mail/#logging-in-to-the-mail-server)
   </Card>
+  <Card title="Run the decision model inside bot-marshal" icon="setting">
+    A System One model runs in bot-marshal's own process on ONNX Runtime, on CPU, GPU or NPU,
+    so mail is judged without leaving the machine and with no model server to run. Every model
+    file is pinned by its SHA-256. The same model answers `/v1/systemone` for local programs,
+    and for agents through the proxy.
+
+    [Embedded decision models →](/configuration/decision-models/)
+  </Card>
   <Card title="Keep streamed responses responsive" icon="rocket">
     Bodies stream by default, including server-sent events (SSE), WebSockets and large
     uploads. Features that inspect a whole body require explicit, bounded buffering, so
