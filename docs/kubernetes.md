@@ -18,9 +18,9 @@ and the model is a separate set of files. Three more images carry them.
 | `ghcr.io/gregbacchus/marshal-model-laya-q8:<version>` | the model files alone | an [image volume](#image-volume) beside the `-ort` image |
 
 All are built from [examples/docker/Dockerfile.decision](../examples/docker/Dockerfile.decision)
-on the same distroless base as the plain image (uid 65532, no shell), for `linux/amd64`. The
-`-ort` and `-laya-q8` images set `ENTRYPOINT ["/marshal"]` and `ORT_DYLIB_PATH`, so a pod's
-`args` start at `--config`. ONNX Runtime here is the CPU build; a GPU needs a CUDA build of
+on the same distroless base as the plain image (uid 65532, no shell), for `linux/amd64`. Their entrypoint
+is `/marshal`, so a pod's `args` start at `--config`, and the `-ort` and `-laya-q8` images set
+`ORT_DYLIB_PATH`. ONNX Runtime here is the CPU build; a GPU needs a CUDA build of
 ONNX Runtime and is not packaged.
 
 The build pins everything it fetches: the ONNX Runtime wheel by SHA-256, Laya's exporter by git

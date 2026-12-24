@@ -14,3 +14,5 @@ RUN cargo build --release --bin marshal \
 FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=build /runtime/ /
 COPY --from=build /src/target/release/marshal /marshal
+# Arguments given to the container (compose `command:`, a pod's `args:`) go to marshal.
+ENTRYPOINT ["/marshal"]

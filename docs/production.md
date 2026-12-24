@@ -192,7 +192,9 @@ ghcr.io/gregbacchus/marshal:<version>       # pinned, e.g. 0.11.0
 The image is built on `gcr.io/distroless/cc-debian13:nonroot`: no shell, no package manager,
 runs as uid 65532. The binary is the only writable-at-build-time layer on top.
 
-Mount your config and state directory in, then point `--config` at the mounted path:
+The image's entrypoint is `/marshal`, so the container's arguments are marshal's: `--config
+<path> serve`, not the binary's path first. Mount your config and state directory in, then point
+`--config` at the mounted path:
 
 ```yaml
 # docker-compose.yml
