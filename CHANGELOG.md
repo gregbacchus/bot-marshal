@@ -2,6 +2,17 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.13.0](https://github.com/gregbacchus/bot-marshal/compare/1db58dafedfe414857eea25ffd933efd9b39ef1d..v0.13.0) - 2026-12-24
+#### Features
+- ![BREAKING](https://img.shields.io/badge/BREAKING-red) (**imap**) log in to the mail server with XOAUTH2 from an OAuth2 source - ([3ba6434](https://github.com/gregbacchus/bot-marshal/commit/3ba6434362a81c842361c86d8143cd38c9a4bc0e)) - Claude, Claude Opus 5.5
+- ![BREAKING](https://img.shields.io/badge/BREAKING-red) (**imap**) configure each writable mailbox with its own checks - ([bce2259](https://github.com/gregbacchus/bot-marshal/commit/bce2259f2b16359f7a30b6f9de2d135d658befca)) - Claude, Claude Opus 5.5
+- (**imap**) serve filtered, read-only mail to agents over IMAP - ([61838f7](https://github.com/gregbacchus/bot-marshal/commit/61838f78ec0d4fdd373a86502a7159bc8be0fadf)) - Claude, Claude Opus 5.5
+- (**mail**) add the mail filter for agent mailbox access - ([1db58da](https://github.com/gregbacchus/bot-marshal/commit/1db58dafedfe414857eea25ffd933efd9b39ef1d)) - Claude, Claude Opus 5.5
+#### Documentation
+- (**mail**) explain why mail apps need no client registration and marshal does - ([566fb8a](https://github.com/gregbacchus/bot-marshal/commit/566fb8a87b4646fee9a6bb059f1503ae16e19a96)) - Claude, Claude Opus 5.5
+
+- - -
+
 ## [v0.12.0](https://github.com/gregbacchus/bot-marshal/compare/85828e29496f1887e303e1b17fc58d33f0b3d0be..v0.12.0) - 2026-12-23
 #### Features
 - publish distroless container image on release - ([85828e2](https://github.com/gregbacchus/bot-marshal/commit/85828e29496f1887e303e1b17fc58d33f0b3d0be)) - gregbacchus, copilot-swe-agent[bot]
