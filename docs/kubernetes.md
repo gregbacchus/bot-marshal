@@ -208,8 +208,10 @@ marshal hashes every model file and loads the model before any listener opens, s
 ONNX Runtime sizes its thread pool from the cores it can see, not from the pod's CPU limit. Set
 `decision.runtime.threads` to the limit, or the pod spends its quota on threads waiting for CPU.
 
-The 8-bit model took 0.54 GB answering one question and 0.81 GB answering three in one request,
-measured with stand-in weights of Laya's size (see [Memory and speed](configuration/decision-models.md#memory-and-speed)).
+With the real weights, the `-laya-q8` image (525 MB) used 424 MiB after answering two requests of
+two questions each, each in about a third of a second on a GitHub runner. Stand-in weights of
+Laya's size took 0.54 GB for one question and 0.81 GB for three in one request (see
+[Memory and speed](configuration/decision-models.md#memory-and-speed)).
 The example requests 1 GiB and limits the pod to 2 GiB, which leaves room for marshal itself.
 Raise both with `decision.models.<name>.concurrency`, since each answer computed at once holds its
 own working memory.
@@ -241,5 +243,8 @@ On k3s 1.36.8 with a stand-in model of Laya's layout, from this page's manifests
 * `fsGroupChangePolicy: Always` turned a `0700` `state_dir` into `2770` on restart, and
   `OnRootMismatch` left it alone.
 
-The `-laya-q8` image is built with the real checkpoint and asked two questions by the
-[Decision image](../.github/workflows/decision-image.yml) workflow.
+The [Decision image](../.github/workflows/decision-image.yml) workflow builds the `-laya-q8` image
+with the real checkpoint and asks it two requests, directly and through the proxy. It checks that
+answers come back in the right shape, not that they are right: on its two test emails, one with a
+password and one about lunch, the 8-bit model's answers were close to even odds. Measure it on
+your own mail with `scripts/decision-eval.py` before relying on it.
