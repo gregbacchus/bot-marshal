@@ -2,6 +2,25 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.14.0](https://github.com/gregbacchus/bot-marshal/compare/cf39905aadb129ca45634b0186c0a3d6a2696c33..v0.14.0) - 2026-12-24
+#### Features
+- (**decide**) run the System One model in-process, and serve it - ([cf39905](https://github.com/gregbacchus/bot-marshal/commit/cf39905aadb129ca45634b0186c0a3d6a2696c33)) - Claude, Claude Opus 5.5
+- (**docker**) images with ONNX Runtime and the 8-bit Laya model, and Kubernetes docs - ([3b990b1](https://github.com/gregbacchus/bot-marshal/commit/3b990b16c00eb73d102a878338372a26ee1de42d)) - Claude, Claude Opus 5.5
+#### Bug Fixes
+- (**docker**) make the model files readable by the image's user - ([db119c9](https://github.com/gregbacchus/bot-marshal/commit/db119c90aa8a5393644beb1b4f53d2e82fba7178)) - Claude, Claude Opus 5.5
+- (**docker**) create /models before quantizing in Dockerfile.decision - ([c185935](https://github.com/gregbacchus/bot-marshal/commit/c185935d79eb6b1717e3fc77a925c66476bc0b10)) - Claude, Claude Opus 5.5
+- (**docker**) give the distroless image marshal as its entrypoint - ([59ef029](https://github.com/gregbacchus/bot-marshal/commit/59ef0297d473852c152cd7d07318aeffac8bf312)) - Claude, Claude Opus 5.5
+- (**scripts**) drop the export's recorded intermediate shapes before quantizing - ([65d7b7b](https://github.com/gregbacchus/bot-marshal/commit/65d7b7b88c70d4dc8b2e2c181c735a11ddb2d145)) - Claude, Claude Opus 5.5
+- give the CA's paths from the working directory, which is how marshal reads them - ([f4ec7be](https://github.com/gregbacchus/bot-marshal/commit/f4ec7beac786dfbe7990c4349ecb1a87c5b7f2ed)) - Claude, Claude Opus 5.5
+#### Documentation
+- (**kubernetes**) real-weight memory and what the image workflow does and doesn't show - ([8743298](https://github.com/gregbacchus/bot-marshal/commit/8743298cfebc53bcdb48c67d3e9f1487d2bdbe56)) - Claude, Claude Opus 5.5
+- list embedded decision models in the README, docs index and site home - ([c5fb221](https://github.com/gregbacchus/bot-marshal/commit/c5fb2217b203836e890e8f0262431415f5dabb74)) - Claude, Claude Opus 5.5
+#### Continuous Integration
+- (**decision-image**) leave the CA files' modes to the user that wrote them - ([719cb5e](https://github.com/gregbacchus/bot-marshal/commit/719cb5e6d04753fccef0a13832f66b02beca753f)) - Claude, Claude Opus 5.5
+- (**decision-image**) let the image's own user write the test CA - ([602d84e](https://github.com/gregbacchus/bot-marshal/commit/602d84e18b0c5ceb5d73e47f5abb055be4ef630c)) - Claude, Claude Opus 5.5
+
+- - -
+
 ## [v0.13.0](https://github.com/gregbacchus/bot-marshal/compare/1db58dafedfe414857eea25ffd933efd9b39ef1d..v0.13.0) - 2026-12-24
 #### Features
 - ![BREAKING](https://img.shields.io/badge/BREAKING-red) (**imap**) log in to the mail server with XOAUTH2 from an OAuth2 source - ([3ba6434](https://github.com/gregbacchus/bot-marshal/commit/3ba6434362a81c842361c86d8143cd38c9a4bc0e)) - Claude, Claude Opus 5.5
