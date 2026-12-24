@@ -48,7 +48,7 @@ jobs:
           docker cp "$id:/work/onnx/laya-english" f32
           docker cp "$id:/models/laya-q8" q8
           docker rm "$id" > /dev/null
-          chmod -R a+rX f32 q8
+          sudo chmod -R u+w,a+rX f32 q8
           ls -la f32 q8
       - name: marshal on each export
         run: |
