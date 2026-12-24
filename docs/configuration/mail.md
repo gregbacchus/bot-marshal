@@ -41,6 +41,7 @@ System One model such as `nimble` first.
 ## A complete example
 
 ```yaml
+state_dir: ~/.local/state/bot-marshal   # keeps the OAuth2 refresh token across restarts
 listeners:
   imap:
     listen: 127.0.0.1:1143
@@ -50,7 +51,18 @@ listeners:
         upstream:
           host: imap.gmail.com
           username: me@gmail.com
-          password_env: GMAIL_APP_PASSWORD
+          auth:
+            mechanism: xoauth2
+            source:
+              type: oauth2
+              grant: authorization_code
+              authorization_endpoint: https://accounts.google.com/o/oauth2/v2/auth
+              token_endpoint: https://oauth2.googleapis.com/token
+              redirect_uri: http://127.0.0.1:7777
+              client_id: YOUR_CLIENT_ID.apps.googleusercontent.com
+              client_auth: client_secret_post
+              client_secret: { type: env, var: GMAIL_OAUTH_CLIENT_SECRET }
+              scope: ["https://mail.google.com/"]
         writes:
           - mailbox: "[Gmail]/Drafts"
             flags: ['\Draft', '\Seen']
@@ -72,9 +84,91 @@ listeners:
             base_url: http://localhost:11434
 ```
 
-Put both variables in marshal's environment or [env file](README.md), not the agent's. The
-agent's client then connects to `127.0.0.1:1143` without TLS, user name `personal`, password
+Put both variables in marshal's environment or [env file](README.md), not the agent's. Then
+enrol the mailbox once, in a browser, and start marshal:
+
+```bash
+marshal secrets oauth login imap-personal --open
+marshal serve
+```
+
+The agent's client connects to `127.0.0.1:1143` without TLS, user name `personal`, password
 the value of `MARSHAL_IMAP_TOKEN`.
+
+## Logging in to the mail server
+
+`upstream.auth` names a SASL mechanism and a secret source for it. The source takes exactly
+the shape of a `request_transforms.secrets[].source` — see [OAuth2 credentials](oauth2.md)
+and [Transforms](transforms.md#secret-injection) — and is resolved on every login to the
+server, so an OAuth2 access token is minted when needed and refreshed when it expires.
+
+| `mechanism` | the source supplies | for |
+|---|---|---|
+| `xoauth2` | an OAuth2 access token, sent with `AUTHENTICATE XOAUTH2` | Gmail and Google Workspace, Outlook.com and Microsoft 365, others offering `AUTH=XOAUTH2` |
+| `login` | a password, sent with `LOGIN` | an app password, a local bridge, a server without OAuth2 |
+
+An OAuth2 source here goes by the name `imap-<account>`: that is its key in the token store
+and the name `marshal secrets oauth login`, `status`, `refresh` and `logout` take. The
+interactive grants (`authorization_code`, `device_code`) need [`state_dir`](README.md#state_dir)
+so the refresh token survives a restart.
+
+marshal checks the server's capabilities first and refuses to send a token to a server that
+does not offer `AUTH=XOAUTH2`. It sends the token in the same command when the server offers
+`SASL-IR`, and after a continuation otherwise. A rejected token fails the agent's login with
+`NO [UNAVAILABLE]`; the server's reason is not passed on.
+
+### What you set up yourself
+
+You register an OAuth client with the provider; marshal cannot do that for you. Then you run
+`marshal secrets oauth login imap-<account>` once and approve access in a browser.
+
+**Gmail and Google Workspace.** IMAP is `imap.gmail.com`, port 993, and the scope for IMAP
+is `https://mail.google.com/`. In Google Cloud console, create an OAuth client of type
+*Desktop app*, and use the client ID and secret it gives you with the example above. Google
+documents loopback redirects on any port for desktop clients and says refresh tokens are
+always returned to them. While the app's publishing status is *Testing*, Google expires its authorizations,
+refresh token included, seven days after consent; publish it, or expect to log in again
+weekly. Workspace accounts no longer accept password sign-in from third-party apps, so
+`xoauth2` is the only choice there.
+
+**Outlook.com and Microsoft 365.** IMAP is `outlook.office365.com`, port 993, and Outlook.com
+requires OAuth2. Register an application in Microsoft Entra, add the delegated permission
+`IMAP.AccessAsUser.All`, and use the device-code grant, which needs no browser on the host:
+
+```yaml
+          auth:
+            mechanism: xoauth2
+            source:
+              type: oauth2
+              grant: device_code
+              device_authorization_endpoint: https://login.microsoftonline.com/common/oauth2/v2.0/devicecode
+              token_endpoint: https://login.microsoftonline.com/common/oauth2/v2.0/token
+              client_id: YOUR_APPLICATION_ID
+              client_auth: none
+              scope: ["https://outlook.office.com/IMAP.AccessAsUser.All", "offline_access"]
+```
+
+Use `consumers` in place of `common` for personal accounts only, `organizations` for work
+accounts only, or your tenant ID. Microsoft makes the device-code flow available only to public
+client applications, so set the registration to be treated as a public client.
+
+These provider details come from [Google's XOAUTH2 protocol](https://developers.google.com/workspace/gmail/imap/xoauth2-protocol),
+[Google's desktop-app OAuth guide](https://developers.google.com/accounts/docs/OAuth2InstalledApp),
+[Google's testing-status rules](https://support.google.com/cloud/answer/15549945),
+[Microsoft's IMAP OAuth guide](https://learn.microsoft.com/en-us/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth)
+and [device-code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code)
+([public clients only](https://learn.microsoft.com/entra/msal/dotnet/acquiring-tokens/desktop-mobile/device-code-flow)),
+and the providers' IMAP settings pages for [Gmail](https://knowledge.workspace.google.com/admin/sync/set-up-gmail-with-a-third-party-email-client)
+and [Outlook.com](https://support.microsoft.com/office/pop-imap-and-smtp-settings-8361e398-8af4-4e97-b147-6c6c4ac95353).
+marshal's own tests use a scripted server and token endpoint, not a real provider.
+
+A password works the same way, from any source:
+
+```yaml
+          auth:
+            mechanism: login
+            source: { type: env, var: MAIL_APP_PASSWORD }
+```
 
 ## Fields
 
@@ -93,8 +187,9 @@ the value of `MARSHAL_IMAP_TOKEN`.
 | `upstream.host` | required | the mail server |
 | `upstream.port` | `993` | |
 | `upstream.security` | `tls` | `tls` (implicit TLS) or `plain`, which is accepted only for a loopback server |
-| `upstream.username` | required | |
-| `upstream.password_env` | required | variable holding the mailbox password, usually an app password |
+| `upstream.username` | required | the mailbox's login name, usually its address |
+| `upstream.auth.mechanism` | required | `xoauth2` or `login`; see [Logging in to the mail server](#logging-in-to-the-mail-server) |
+| `upstream.auth.source` | required | a secret source: `{ type: oauth2, ... }`, `{ type: env, ... }` or `{ type: file, ... }` |
 | `writes` | `[]` | the mailboxes the agent may `APPEND` to, each with its checks; empty means fully read-only |
 | `filter` | required | see below |
 | `classify_concurrency` | `4` | messages classified at once |
@@ -174,4 +269,7 @@ change will stick.
 * Redaction errs towards removing: an order number written like a code is removed too.
 * Model accuracy on your mail is not measured by marshal. Label a sample of your own mail and
   check how many restricted messages the model misses before relying on it.
-* Upstream login is by password (`LOGIN`); OAuth2 (`XOAUTH2`) is not supported yet.
+* `OAUTHBEARER` (RFC 7628) is not supported; every major provider that offers it also offers
+  `XOAUTH2`.
+* A token the server rejects before it expires (revoked, say) keeps failing until it expires
+  or `marshal serve` restarts, as for other OAuth2 sources.

@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use marshal_config::mail::{ImapListener, MailClassifierConfig, MailSecurity};
+use marshal_core::SecretSource;
 use marshal_mail::MailFilter;
 use tokio::net::TcpListener;
 
@@ -32,12 +33,15 @@ pub struct ImapServer {
 }
 
 impl ImapServer {
-    /// Build every account, reading credentials from marshal's environment through `env`.
-    /// Returns the secret values read, so the caller can teach its redactor before anything
-    /// is logged.
+    /// Build every account. `env` reads marshal's environment; `source` builds the secret
+    /// source an account's `upstream.auth.source` describes, given a label for it
+    /// (`imap-<account>`). Returns the agent tokens read, so the caller can teach its
+    /// redactor before anything is logged; the caller owns the sources it built and seeds
+    /// the redactor from those itself.
     pub fn build(
         config: &ImapListener,
         env: impl Fn(&str) -> Option<String>,
+        source: impl Fn(&str, &serde_json::Value) -> Result<Arc<dyn SecretSource>, String>,
     ) -> Result<(Self, Vec<(String, String)>), BuildError> {
         let listen = check_listen(&config.listen)?;
         let mut accounts = BTreeMap::new();
@@ -61,12 +65,8 @@ impl ImapServer {
                         ),
                     )
                 })?;
-            let password = env(&account.upstream.password_env).ok_or_else(|| {
-                invalid(
-                    "upstream.password_env",
-                    format!("{} is not set", account.upstream.password_env),
-                )
-            })?;
+            let credential = source(&source_label(name), &account.upstream.auth.source)
+                .map_err(|reason| invalid("upstream.auth.source", reason))?;
             let tls = match account.upstream.security {
                 MailSecurity::Tls => true,
                 MailSecurity::Plain if is_loopback(&account.upstream.host) => false,
@@ -108,7 +108,7 @@ impl ImapServer {
                 }
             }
             secrets.push((format!("imap:{name}:token"), token.clone()));
-            secrets.push((format!("imap:{name}:password"), password.clone()));
+
             accounts.insert(
                 name.clone(),
                 Arc::new(Account {
@@ -119,7 +119,8 @@ impl ImapServer {
                         port: account.upstream.port,
                         tls,
                         username: account.upstream.username.clone(),
-                        password,
+                        mechanism: account.upstream.auth.mechanism,
+                        credential,
                     },
                     writes: account.writes.clone(),
                     filter: Arc::new(filter),
@@ -152,6 +153,12 @@ impl ImapServer {
             tokio::spawn(session::serve(stream, accounts));
         }
     }
+}
+
+/// The name an account's upstream credential goes by: its label in the redactor and, for
+/// an OAuth2 source, its key in the token store and its name for `marshal secrets oauth`.
+pub fn source_label(account: &str) -> String {
+    format!("imap-{account}")
 }
 
 fn check_listen(listen: &str) -> Result<SocketAddr, BuildError> {

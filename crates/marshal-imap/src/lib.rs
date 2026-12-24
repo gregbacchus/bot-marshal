@@ -12,4 +12,4 @@ pub mod server;
 pub mod session;
 pub mod upstream;
 
-pub use server::{BuildError, ImapServer};
+pub use server::{BuildError, ImapServer, source_label};

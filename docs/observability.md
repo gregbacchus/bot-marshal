@@ -195,9 +195,11 @@ identifies it without revealing it.
 | `marshal::mail` | `mail decision` | `content_id`, `outcome`, `reasons` | a message was classified; cached decisions are not logged again |
 | `marshal::mail` | `mail withheld: classification failed` | `content_id`, `error` | **at `warn`** — the decision service failed; the message is withheld |
 | `marshal::mail` | `write decision` | `content_id`, `accepted`, `reasons` | a message to be stored was checked |
-| `marshal::imap` | `mail server login failed` | `account`, `error` | **at `warn`** — marshal could not log in to the mailbox |
+| `marshal::imap` | `mail server login failed` | `account`, `error` | **at `warn`** — marshal could not log in to the mailbox: the server refused the credential, does not offer `AUTH=XOAUTH2`, or the credential could not be obtained (for OAuth2, the token endpoint's error, or a credential not yet enrolled) |
 
-The agent's token and the mailbox password are taught to the redactor at startup.
+The agent's token and a mailbox password are taught to the redactor at startup. An OAuth2
+mailbox token is minted under the name `imap-<account>` and logged like any other OAuth2
+source's, by the messages above; it is taught to the redactor when minted.
 
 ## Metrics
 

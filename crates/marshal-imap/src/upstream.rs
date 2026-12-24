@@ -10,6 +10,9 @@ use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::net::TcpStream;
 
+use marshal_config::mail::MailAuthMechanism;
+use marshal_core::SecretSource;
+
 use crate::proto::{Limits, Segment, Token, parse, read_message, to_segments};
 
 pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -22,7 +25,10 @@ pub struct UpstreamTarget {
     /// Implicit TLS (port 993). Off only for a loopback server, which config enforces.
     pub tls: bool,
     pub username: String,
-    pub password: String,
+    pub mechanism: MailAuthMechanism,
+    /// The password or access token. Resolved on every login, so an OAuth2 source can hand
+    /// back a refreshed token without marshal restarting.
+    pub credential: Arc<dyn SecretSource>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +55,10 @@ pub enum UpstreamError {
     Closed,
     #[error("the mail server refused the login")]
     LoginRefused,
+    #[error("the mail server does not offer {0}")]
+    MechanismUnavailable(&'static str),
+    #[error("could not obtain the mailbox credential: {0}")]
+    Credential(String),
     #[error("the mail server sent something unexpected: {0}")]
     Protocol(&'static str),
 }
@@ -86,16 +96,85 @@ impl Upstream {
         if !greeting.starts_with(b"* OK") {
             return Err(UpstreamError::Protocol("greeting was not OK"));
         }
-        let login = [
-            Token::Atom("LOGIN".into()),
-            Token::Str(target.username.clone().into_bytes()),
-            Token::Str(target.password.clone().into_bytes()),
-        ];
-        let done = upstream.run(&to_segments(&login)).await?;
-        if done.status != Status::Ok {
-            return Err(UpstreamError::LoginRefused);
+        let credential = target
+            .credential
+            .resolve()
+            .await
+            .map_err(|e| UpstreamError::Credential(e.to_string()))?;
+        match target.mechanism {
+            MailAuthMechanism::Login => {
+                let login = [
+                    Token::Atom("LOGIN".into()),
+                    Token::Str(target.username.clone().into_bytes()),
+                    Token::Str(credential.expose().as_bytes().to_vec()),
+                ];
+                let done = upstream.run(&to_segments(&login)).await?;
+                if done.status != Status::Ok {
+                    return Err(UpstreamError::LoginRefused);
+                }
+            }
+            MailAuthMechanism::Xoauth2 => {
+                let caps = match capabilities_in(&greeting) {
+                    Some(caps) => caps,
+                    None => upstream.capabilities().await?,
+                };
+                if !caps.iter().any(|c| c == "AUTH=XOAUTH2") {
+                    return Err(UpstreamError::MechanismUnavailable("AUTH=XOAUTH2"));
+                }
+                let response = xoauth2(&target.username, credential.expose());
+                upstream.xoauth2(&response, caps.iter().any(|c| c == "SASL-IR")).await?;
+            }
         }
         Ok(upstream)
+    }
+
+    async fn capabilities(&mut self) -> Result<Vec<String>, UpstreamError> {
+        let done = self.run(&to_segments(&[Token::Atom("CAPABILITY".into())])).await?;
+        Ok(done
+            .untagged
+            .iter()
+            .filter(|f| matches!(kind(f), Some((None, k)) if k == "CAPABILITY"))
+            .flat_map(|f| {
+                String::from_utf8_lossy(f)
+                    .split_whitespace()
+                    .skip(2)
+                    .map(str::to_ascii_uppercase)
+                    .collect::<Vec<_>>()
+            })
+            .collect())
+    }
+
+    /// `AUTHENTICATE XOAUTH2`, with the initial response inline when the server allows it
+    /// (RFC 4959). A failure arrives as a `+` challenge carrying an error description, to
+    /// which the client must answer with an empty line before the server sends `NO`.
+    async fn xoauth2(&mut self, response: &str, sasl_ir: bool) -> Result<(), UpstreamError> {
+        let tag = self.tag();
+        let line = if sasl_ir {
+            format!("{tag} AUTHENTICATE XOAUTH2 {response}\r\n")
+        } else {
+            format!("{tag} AUTHENTICATE XOAUTH2\r\n")
+        };
+        self.write_raw(line.as_bytes()).await?;
+        let mut sent = sasl_ir;
+        loop {
+            let frame = self.frame().await?;
+            if let Some(done) = completion(&tag, &frame) {
+                return match done.status {
+                    Status::Ok => Ok(()),
+                    _ => Err(UpstreamError::LoginRefused),
+                };
+            }
+            if frame.starts_with(b"+") {
+                if sent {
+                    // The server's error challenge. Its content is not logged: it can echo
+                    // account details.
+                    self.write_raw(b"\r\n").await?;
+                } else {
+                    self.write_raw(format!("{response}\r\n").as_bytes()).await?;
+                    sent = true;
+                }
+            }
+        }
     }
 
     /// Wait until the server has sent something, consuming nothing. Safe to cancel.
@@ -230,4 +309,43 @@ pub fn kind(frame: &[u8]) -> Option<(Option<u32>, String)> {
 /// The tokens of a `FETCH` or `SEARCH` response, which marshal needs in full.
 pub fn tokens(frame: &[u8]) -> Option<Vec<Token>> {
     parse(frame).ok()
+}
+
+/// The SASL XOAUTH2 initial response, base64-encoded.
+fn xoauth2(username: &str, token: &str) -> String {
+    marshal_core::encoding::base64_encode(
+        format!("user={username}\x01auth=Bearer {token}\x01\x01").as_bytes(),
+    )
+}
+
+/// Capabilities announced in a greeting's `[CAPABILITY ...]` code, uppercased.
+fn capabilities_in(greeting: &[u8]) -> Option<Vec<String>> {
+    let text = String::from_utf8_lossy(greeting);
+    let start = text.find("[CAPABILITY ")? + "[CAPABILITY ".len();
+    let end = text[start..].find(']')? + start;
+    Some(text[start..end].split_whitespace().map(str::to_ascii_uppercase).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn xoauth2_response_matches_the_documented_format() {
+        // The example in Google's XOAUTH2 protocol documentation.
+        assert_eq!(
+            xoauth2("someuser@example.com", "ya29.vF9dft4qmTc2Nvb3RlckBhdHRhdmlzdGEuY29tCg"),
+            "dXNlcj1zb21ldXNlckBleGFtcGxlLmNvbQFhdXRoPUJlYXJlciB5YTI5LnZGOWRmdDRxbVRjMk52\
+             YjNSbGNrQmhkSFJoZG1semRHRXVZMjl0Q2cBAQ=="
+                .replace(' ', "")
+        );
+    }
+
+    #[test]
+    fn greeting_capabilities_are_read() {
+        let caps =
+            capabilities_in(b"* OK [CAPABILITY IMAP4rev1 SASL-IR AUTH=XOAUTH2] ready\r\n").unwrap();
+        assert!(caps.contains(&"AUTH=XOAUTH2".to_owned()) && caps.contains(&"SASL-IR".to_owned()));
+        assert!(capabilities_in(b"* OK ready\r\n").is_none());
+    }
 }

@@ -302,9 +302,29 @@ pub struct MailUpstream {
     #[serde(default)]
     pub security: MailSecurity,
     pub username: String,
-    /// Variable in marshal's environment holding the mailbox password (for most providers,
-    /// an app password). The agent never sees it.
-    pub password_env: String,
+    /// How marshal proves it is `username`. The agent never sees the credential.
+    pub auth: MailAuth,
+}
+
+/// A SASL mechanism and where its credential comes from.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MailAuth {
+    pub mechanism: MailAuthMechanism,
+    /// A secret source, in exactly the shape a `request_transforms.secrets[].source` takes:
+    /// `{ type: env, var: ... }`, `{ type: file, ... }` or `{ type: oauth2, ... }`. Kept as
+    /// a raw value here because the source schema lives with the code that builds sources.
+    pub source: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MailAuthMechanism {
+    /// `LOGIN` with the source's value as the password: an app password, or a local bridge.
+    Login,
+    /// `AUTHENTICATE XOAUTH2` with the source's value as an OAuth2 access token: Gmail,
+    /// Microsoft 365 / Outlook.com, and others.
+    Xoauth2,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

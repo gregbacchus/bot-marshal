@@ -113,6 +113,15 @@ controls for enforced containment; proxy settings alone route cooperative client
     [Native decision APIs →](/configuration/decision-apis/) ·
     [Judge configuration and failure behavior →](/configuration/policy-layers/#judge)
   </Card>
+  <Card title="Let an agent read mail, but not your sign-in codes" icon="seti:lock">
+    Agents connect to bot-marshal's own IMAP port; bot-marshal holds the mailbox login,
+    including Gmail and Outlook OAuth2. Password resets, sign-in codes and identity mail are
+    replaced by a placeholder that explains why, and codes and tokenised links are stripped
+    from the rest. Anything that cannot be checked is withheld.
+
+    [Mailbox access →](/configuration/mail/) ·
+    [Gmail and Outlook login →](/configuration/mail/#logging-in-to-the-mail-server)
+  </Card>
   <Card title="Keep streamed responses responsive" icon="rocket">
     Bodies stream by default, including server-sent events (SSE), WebSockets and large
     uploads. Features that inspect a whole body require explicit, bounded buffering, so

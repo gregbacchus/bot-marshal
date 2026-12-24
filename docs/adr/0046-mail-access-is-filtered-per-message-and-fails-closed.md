@@ -58,7 +58,9 @@ probabilities are not calibrated for this task.
    content. Failures refuse.
 
 The agent reaches mail only through marshal's own loopback IMAP listener, logging in with a
-marshal-issued token; marshal holds the mailbox password. The model runs behind a local
+marshal-issued token. marshal holds the mailbox credential — an OAuth2 token for `XOAUTH2`,
+from the same secret sources as boundary injection, or a password for `LOGIN` — and the agent
+never sees it. The model runs behind a local
 System One service for now; an in-process model is the next step and plugs in behind the same
 classifier interface. This record is Proposed until the change introducing it is reviewed.
 

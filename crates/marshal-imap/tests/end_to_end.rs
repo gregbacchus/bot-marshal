@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
-use marshal_config::mail::{MailCategory, MailFilterConfig};
+use marshal_config::mail::{MailAuthMechanism, MailCategory, MailFilterConfig};
 use marshal_imap::ImapServer;
 use marshal_imap::proto::{Limits, Token, parse, read_message};
 use marshal_imap::session::Account;
@@ -185,6 +185,19 @@ async fn server_session(stream: TcpStream, state: Arc<Mutex<Mailbox>>) {
     }
 }
 
+#[derive(Debug)]
+struct Fixed(&'static str);
+
+#[async_trait::async_trait]
+impl marshal_core::SecretSource for Fixed {
+    fn name(&self) -> &str {
+        "fixed"
+    }
+    async fn resolve(&self) -> marshal_core::Result<marshal_core::SecretValue> {
+        Ok(marshal_core::SecretValue::new(self.0))
+    }
+}
+
 // ---- a scripted classifier ---------------------------------------------------------------
 
 #[derive(Debug)]
@@ -273,7 +286,8 @@ async fn setup() -> (SocketAddr, Arc<Mutex<Mailbox>>) {
             port: upstream.port(),
             tls: false,
             username: "me@example.com".into(),
-            password: "app-password".into(),
+            mechanism: MailAuthMechanism::Login,
+            credential: Arc::new(Fixed("app-password")),
         },
         writes: vec![marshal_config::from_yaml(
             "mailbox: Drafts\nflags: ['\\Draft', '\\Seen']\nchecks:\n  categories:\n    - { name: risky_request, label: a request for money, question: 'Does this ask for money?' }\n",
@@ -458,9 +472,14 @@ async fn list_and_logout_pass_through() {
 fn config_refuses_unsafe_listeners() {
     let yaml = |listen: &str, security: &str| {
         format!(
-            "listen: '{listen}'\naccounts:\n  personal:\n    login_token_env: T\n    upstream: {{ host: imap.example.com, security: {security}, username: u, password_env: P }}\n    filter:\n      classifier: {{ dialect: system_one, model: m, base_url: 'http://localhost:1' }}\n"
+            "listen: '{listen}'\naccounts:\n  personal:\n    login_token_env: T\n    upstream: {{ host: imap.example.com, security: {security}, username: u, auth: {{ mechanism: login, source: {{ type: env, var: P }} }} }}\n    filter:\n      classifier: {{ dialect: system_one, model: m, base_url: 'http://localhost:1' }}\n"
         )
     };
+    let source =
+        |_: &str, raw: &serde_json::Value| -> Result<Arc<dyn marshal_core::SecretSource>, String> {
+            assert_eq!(raw["type"], "env");
+            Ok(Arc::new(Fixed("pw")))
+        };
     let env = |name: &str| match name {
         "T" => Some("x".repeat(20)),
         "P" => Some("pw".into()),
@@ -468,22 +487,34 @@ fn config_refuses_unsafe_listeners() {
     };
     let ok: marshal_config::mail::ImapListener =
         marshal_config::from_yaml(&yaml("127.0.0.1:1143", "tls")).unwrap();
-    let (_, secrets) = ImapServer::build(&ok, env).unwrap();
-    assert_eq!(secrets.len(), 2);
+    let (_, secrets) = ImapServer::build(&ok, env, source).unwrap();
+    assert_eq!(secrets.len(), 1, "the agent token; the caller seeds from sources it built");
     let public: marshal_config::mail::ImapListener =
         marshal_config::from_yaml(&yaml("0.0.0.0:1143", "tls")).unwrap();
-    assert!(ImapServer::build(&public, env).unwrap_err().to_string().contains("loopback"));
+    assert!(ImapServer::build(&public, env, source).unwrap_err().to_string().contains("loopback"));
     let plain: marshal_config::mail::ImapListener =
         marshal_config::from_yaml(&yaml("127.0.0.1:1143", "plain")).unwrap();
-    assert!(ImapServer::build(&plain, env).unwrap_err().to_string().contains("upstream.security"));
+    assert!(
+        ImapServer::build(&plain, env, source)
+            .unwrap_err()
+            .to_string()
+            .contains("upstream.security")
+    );
     let bad_flag = format!(
         "{}    writes: [{{ mailbox: Drafts, flags: ['\\Recent'], checks: {{ categories: [] }} }}]\n",
         yaml("127.0.0.1:1143", "tls")
     );
     let bad_flag: marshal_config::mail::ImapListener =
         marshal_config::from_yaml(&bad_flag).unwrap();
-    assert!(ImapServer::build(&bad_flag, env).unwrap_err().to_string().contains("writes[0].flags"));
+    assert!(
+        ImapServer::build(&bad_flag, env, source)
+            .unwrap_err()
+            .to_string()
+            .contains("writes[0].flags")
+    );
     let short = |name: &str| if name == "T" { Some("short".into()) } else { Some("pw".into()) };
-    assert!(ImapServer::build(&ok, short).unwrap_err().to_string().contains("login_token_env"));
+    assert!(
+        ImapServer::build(&ok, short, source).unwrap_err().to_string().contains("login_token_env")
+    );
     let _ = BTreeMap::<(), ()>::new();
 }

@@ -40,9 +40,10 @@ login ([ADR-0034](adr/0034-bootstrap-capture-reads-the-token-exchange.md)).
 ⁴ [Mailbox access](configuration/mail.md) works: `listeners.imap` serves filtered, read-only
 mail, with writes only to configured mailboxes after each one's own checks, classifying through a local System One decision service and
 failing closed — see [ADR-0046](adr/0046-mail-access-is-filtered-per-message-and-fails-closed.md).
-Next: an in-process model in place of the HTTP decision service. Not yet built: OAuth2
-(`XOAUTH2`) upstream login, TLS on the agent-facing listener, and identity resolvers for IMAP
-connections (an account's token is its identity).
+marshal logs in to the mail server with `XOAUTH2` from any OAuth2 source (Gmail, Microsoft
+365 / Outlook.com) or with `LOGIN`. Next: an in-process model in place of the HTTP decision
+service. Not yet built: `OAUTHBEARER`, TLS on the agent-facing listener, and identity
+resolvers for IMAP connections (an account's token is its identity).
 
 ## Removed
 

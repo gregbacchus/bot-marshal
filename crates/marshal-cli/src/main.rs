@@ -492,10 +492,25 @@ async fn serve(
     // to the redactor here for the same reason: before any record can be written.
     let imap = match &cfg.listeners.imap {
         Some(imap_cfg) => {
+            let deps = secret_deps(config_path, &cfg, &redactor)?;
+            let built = std::sync::Mutex::new(Vec::new());
             let (imap_server, imap_secrets) =
-                marshal_imap::ImapServer::build(imap_cfg, marshal_core::env::var)?;
+                marshal_imap::ImapServer::build(imap_cfg, marshal_core::env::var, |label, raw| {
+                    let source = imap_source(label, raw, &deps)?;
+                    built.lock().expect("not poisoned").push(source.clone());
+                    Ok(source)
+                })?;
             for (name, value) in &imap_secrets {
                 redactor.learn(name, value);
+            }
+            // A mailbox password from env or a file is known now; an OAuth2 token only once
+            // minted, and the source teaches the redactor itself when it mints (ADR-0029).
+            for source in built.into_inner().expect("not poisoned") {
+                match source.preload().await {
+                    Ok(Some(value)) => redactor.learn(source.name(), value.expose()),
+                    Ok(None) => {}
+                    Err(e) => anyhow::bail!("listeners.imap: {}: {e}", source.name()),
+                }
             }
             let listener = imap_server
                 .bind()
@@ -1484,7 +1499,16 @@ fn config_check(path: &std::path::Path, env_file: Option<&AppliedEnv>) -> ExitCo
     // address, upstream security and mail filter without reading the real credentials,
     // which `config check` never resolves.
     if let Some(imap) = &cfg.listeners.imap
-        && let Err(e) = marshal_imap::ImapServer::build(imap, |_| Some("x".repeat(32)))
+        && let Err(e) = secret_deps(path, &cfg, &marshal_core::Redactor::default())
+            .map_err(|e| e.to_string())
+            .and_then(|deps| {
+                marshal_imap::ImapServer::build(
+                    imap,
+                    |_| Some("x".repeat(32)),
+                    |label, raw| imap_source(label, raw, &deps),
+                )
+                .map_err(|e| e.to_string())
+            })
     {
         eprintln!("error: {e}");
         eprintln!("\n1 error(s), {warnings} warning(s)");
@@ -1609,7 +1633,41 @@ fn oauth_swaps(
     for (name, profile) in &cfg.profiles {
         collect(name, profile)?;
     }
+    // A mailbox's OAuth2 credential is enrolled the same way, under `imap-<account>`.
+    if let Some(imap) = &cfg.listeners.imap {
+        for (account, settings) in &imap.accounts {
+            let spec: SecretSourceSpec =
+                serde_json::from_value(settings.upstream.auth.source.clone()).map_err(|e| {
+                    anyhow::anyhow!("listeners.imap.accounts.{account}.upstream.auth.source: {e}")
+                })?;
+            let SecretSourceSpec::Oauth2(oauth) = &spec else { continue };
+            let name = marshal_imap::source_label(account);
+            if found.iter().any(|f| f.name == name) {
+                continue;
+            }
+            found.push(OauthSwap {
+                source: build_oauth2_source(oauth, deps, &name)?,
+                name,
+                profile: format!("listeners.imap.accounts.{account}"),
+                grant: oauth.grant,
+            });
+        }
+    }
     Ok(found)
+}
+
+/// The secret source behind an IMAP account's upstream login: the same source schema a
+/// `request_transforms.secrets` entry uses, built the same way.
+fn imap_source(
+    label: &str,
+    raw: &serde_json::Value,
+    deps: &SecretDeps,
+) -> Result<Arc<dyn marshal_core::SecretSource>, String> {
+    let spec: SecretSourceSpec = serde_json::from_value(raw.clone()).map_err(|e| e.to_string())?;
+    if matches!(spec, SecretSourceSpec::Oauth2Claim { .. }) {
+        return Err("an oauth2_claim source cannot log in to a mailbox".into());
+    }
+    build_source(&spec, deps, label, &HashMap::new()).map_err(|e| format!("{e:#}"))
 }
 
 fn find_oauth_swap(swaps: Vec<OauthSwap>, name: &str) -> anyhow::Result<OauthSwap> {

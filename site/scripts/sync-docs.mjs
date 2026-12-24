@@ -39,6 +39,7 @@ const DESCRIPTIONS = {
   'configuration/transforms': 'Header filtering, secret injection, and response rewriting.',
   'configuration/oauth2': 'Grants, private-key client auth, and capturing an agent-driven OAuth flow in band.',
   'configuration/identity': 'Which agent is connecting, and marshal run.',
+  'configuration/mail': 'Give agents read-only IMAP access to a mailbox, with sign-in, identity and other restricted mail withheld or redacted, and Gmail or Outlook OAuth2 login.',
   'configuration/secret-injection-examples': 'Worked examples of injecting real credentials at the boundary.',
   'adr/index': 'Why the design is the way it is.',
 };

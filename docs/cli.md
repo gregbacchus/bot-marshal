@@ -28,6 +28,10 @@ cannot see, since the config model carries those entries untyped — so a misspe
 secret source fails here rather than at the next start. Unsupported response-body transforms produce a warning naming the transform and explaining
 that `serve` refuses the profile; only response `limit` is implemented.
 
+It also builds every [IMAP account](configuration/mail.md): the listener address, upstream
+security, write locations, mail filter and the `upstream.auth.source`, with stand-in values for
+the agent token.
+
 Nothing is resolved or fetched:
 building a source parses its configuration, it does not read the environment variable, open
 the file, or call the token endpoint. The one thing it does read is `tls.upstream_ca_certs`,
@@ -47,9 +51,10 @@ marshal config check
 
 ## `marshal secrets oauth <subcommand>`
 
-Enrolment and inspection for `{ type: oauth2 }` secret sources. Only the two interactive
-grants need enrolment: `client_credentials`, `refresh_token` and `jwt_bearer` authenticate
-from configuration alone.
+Enrolment and inspection for `{ type: oauth2 }` secret sources, including an IMAP account's
+mailbox login, which goes by `imap-<account>` (see [Mailbox access](configuration/mail.md#logging-in-to-the-mail-server)).
+Only the two interactive grants need enrolment: `client_credentials`, `refresh_token` and
+`jwt_bearer` authenticate from configuration alone.
 
 ### `marshal secrets oauth login <name> [--open] [--timeout <duration>]`
 
@@ -237,7 +242,8 @@ model — it trusts the session rather than excluding the client. See
 
 ### `marshal secrets oauth status [<name>]`
 
-One line per OAuth2 swap: its name, the profile it belongs to, its grant, and whether it is
+One line per OAuth2 swap: its name, the profile it belongs to (or, for a mailbox,
+`listeners.imap.accounts.<account>`), its grant, and whether it is
 enrolled and how long ago. Names are collapsed across profiles — two profiles declaring the
 same swap name share one stored grant, deliberately.
 
@@ -274,7 +280,10 @@ regenerating anything.
 
 ## `marshal serve [--profile <name>] [--listen <addr>] [--audit-log <path>]`
 
-Runs the proxy until `Ctrl-C`.
+Runs the proxy until `Ctrl-C`, along with the [IMAP listener](configuration/mail.md) when
+`listeners.imap` is configured. The agent tokens and any mailbox password read from the
+environment or a file are taught to the log redactor before anything is logged; an OAuth2
+mailbox token is taught when it is minted.
 
 | flag | effect |
 |---|---|
