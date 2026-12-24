@@ -71,11 +71,13 @@ jobs:
               -v "$PWD/t-$variant:/t:ro" -v "$PWD/$variant:/m:ro" marshal-decision:ci --config /t/marshal.yaml serve
             for _ in $(seq 1 90); do curl -sf -o /dev/null http://127.0.0.1:18081/v1/models && break; sleep 2; done
             docker logs "m-$variant" 2>&1 | grep -v pci_bus | tail -n 5
-            for name in $(jq -r '.states | keys[]' scripts/laya-compare/cases.json); do
-              jq -c --arg n "$name" '{model: "laya", state: .states[$n], questions: .questions}' scripts/laya-compare/cases.json \
-                | curl -sS -H 'content-type: application/json' --data @- http://127.0.0.1:18081/v1/systemone \
-                | jq -c --arg v "$variant" --arg n "$name" '{path: ("marshal-" + $v), state: $n, answers: .answers}' \
-                | tee -a marshal.jsonl
+            for qset in $(jq -r '.question_sets | keys[]' scripts/laya-compare/cases.json); do
+              for name in $(jq -r '.states | keys[]' scripts/laya-compare/cases.json); do
+                jq -c --arg n "$name" --arg q "$qset" '{model: "laya", state: .states[$n], questions: .question_sets[$q]}' scripts/laya-compare/cases.json \
+                  | curl -sS -H 'content-type: application/json' --data @- http://127.0.0.1:18081/v1/systemone \
+                  | jq -c --arg v "$variant" --arg n "$name" --arg q "$qset" '{path: ("marshal-" + $v), set: $q, state: $n, answers: .answers}' \
+                  | tee -a marshal.jsonl
+              done
             done
             docker rm -f "m-$variant" > /dev/null
           done
@@ -83,6 +85,6 @@ jobs:
         run: |
           cat python.jsonl marshal.jsonl | jq -r '
             . as $r | .answers | to_entries[] |
-            [$r.state, .key, $r.path,
+            [$r.state, $r.set, .key, $r.path,
              (if .value.noul != null then "yes \(.value.noul)" else "\(.value.choice) \(.value.probabilities)" end)]
             | @tsv' | sort | column -t -s $'\t'
