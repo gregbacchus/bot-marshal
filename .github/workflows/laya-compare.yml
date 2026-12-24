@@ -13,12 +13,20 @@ permissions:
 
 jobs:
   compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: CPU
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          grep -m1 flags /proc/cpuinfo | tr ' ' '\n' | grep -E 'vnni|avx512f$|avx2' | tr '\n' ' '; echo
       - uses: docker/setup-buildx-action@v3
       - name: Build the export stage
         uses: docker/build-push-action@v6
@@ -42,15 +50,15 @@ jobs:
         run: |
           docker run --rm -e PYTHONPATH=/laya -v "$PWD/scripts/laya-compare:/c:ro" laya-export:ci \
             python3 /c/python_reference.py /work/laya-english /c/cases.json | tee python.jsonl
-      - name: Copy both exports out
+      - name: Copy the exports out, and quantize again with 7-bit weights
         run: |
           docker run --rm -v "$PWD:/out" laya-export:ci sh -c \
-            'cp -r /work/onnx/laya-english /out/f32 && cp -r /models/laya-q8 /out/q8 && chmod -R a+rwX /out/f32 /out/q8'
-          ls -la f32 q8
+            'cp -r /work/onnx/laya-english /out/f32 && cp -r /models/laya-q8 /out/q8 && python3 -I /quantize.py --reduce-range /work/onnx/laya-english /out/q8r > /dev/null && chmod -R a+rwX /out/f32 /out/q8 /out/q8r'
+          ls -la f32 q8 q8r
       - name: marshal on each export
         run: |
           set -uo pipefail
-          for variant in f32 q8; do
+          for variant in f32 q8 q8r; do
             {
               echo 'tls: { ca_cert: /t/ca/ca.crt, ca_key: /t/ca/ca.key }'
               echo 'profile: { default_action: deny }'

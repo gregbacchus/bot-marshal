@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make an 8-bit copy of an exported Laya checkpoint, and print its `files:` block.
 
-    python3 -I scripts/quantize-decision-model.py <exported-dir> <output-dir>
+    python3 -I scripts/quantize-decision-model.py [--reduce-range] <exported-dir> <output-dir>
 
 <exported-dir> is what Laya's own exporter writes (model.onnx, model.onnx.data,
 rl_agent_config.json, tokenizer/). The output has the same layout with the weights of every
@@ -31,9 +31,12 @@ def sha256(path):
 
 
 def main():
-    if len(sys.argv) != 3:
+    args = sys.argv[1:]
+    reduce_range = "--reduce-range" in args
+    args = [a for a in args if a != "--reduce-range"]
+    if len(args) != 2:
         sys.exit(__doc__)
-    source, out = (os.path.abspath(p) for p in sys.argv[1:])
+    source, out = (os.path.abspath(p) for p in args)
     if os.path.exists(os.path.join(out, "model.onnx")):
         sys.exit(f"{out}/model.onnx already exists; choose an empty output directory")
     for name in ["model.onnx"] + COPIED:
@@ -61,6 +64,7 @@ def main():
             cleaned,
             os.path.join(out, "model.onnx"),
             weight_type=QuantType.QInt8,
+            reduce_range=reduce_range,
             use_external_data_format=True,
         )
     for name in COPIED:
