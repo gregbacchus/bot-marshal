@@ -33,3 +33,6 @@ deny = [{ name = "openssl-sys" }, { name = "native-tls" }]
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# Laya's Rust port (laya-onnx), by the model's own authors, is not on crates.io yet. Pinned to a
+# reviewed commit in marshal-decide/Cargo.toml; this allows that one repository and no other.
+allow-git = ["https://github.com/NandhaKishorM/laya"]

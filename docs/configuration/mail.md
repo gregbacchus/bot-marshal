@@ -38,6 +38,19 @@ The decision service sees each message's headers and text. Its `base_url` must b
 address unless you set `allow_remote: true`. For a local service, run Ollama and download a
 System One model such as `nimble` first.
 
+Or run the model inside marshal, with no service at all: define it under
+[`decision.models`](decision-models.md) and name it with `dialect: embedded`. The same questions
+and the same checks on the answer apply, so it fails closed the same way.
+
+```yaml
+classifier:
+  dialect: embedded
+  model: laya            # a name under decision.models
+  threshold: 0.25
+  max_chunk_chars: 6000
+  max_chunks: 16
+```
+
 ## A complete example
 
 ```yaml

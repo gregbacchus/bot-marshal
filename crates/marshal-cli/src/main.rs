@@ -456,12 +456,18 @@ async fn serve(
     // around the same redactor for the same reason.
     let redactor = marshal_core::Redactor::default();
 
+    // Decision models load once, before anything is built that names them: ONNX Runtime
+    // allows one environment per process, and a checkpoint is hundreds of megabytes. A reload
+    // keeps the models loaded at startup; changing `decision.models` needs a restart.
+    let decisions = load_decisions(config_path, &redactor).await?;
+
     // Startup and reload go through the same builder, so a reload cannot succeed on a
     // config the proxy would have refused to start with — or the reverse.
     let build = {
         let config_path = config_path.to_path_buf();
         let redactor = redactor.clone();
-        move || build_runtime(&config_path, profile_override.clone(), &redactor)
+        let served = decisions.as_ref().and_then(|d| d.served.clone());
+        move || build_runtime(&config_path, profile_override.clone(), &redactor, served.clone())
     };
     let build = Arc::new(build);
 
@@ -494,12 +500,16 @@ async fn serve(
         Some(imap_cfg) => {
             let deps = secret_deps(config_path, &cfg, &redactor)?;
             let built = std::sync::Mutex::new(Vec::new());
-            let (imap_server, imap_secrets) =
-                marshal_imap::ImapServer::build(imap_cfg, marshal_core::env::var, |label, raw| {
+            let (imap_server, imap_secrets) = marshal_imap::ImapServer::build(
+                imap_cfg,
+                marshal_core::env::var,
+                |label, raw| {
                     let source = imap_source(label, raw, &deps)?;
                     built.lock().expect("not poisoned").push(source.clone());
                     Ok(source)
-                })?;
+                },
+                |model| decision_lookup(decisions.as_ref(), model),
+            )?;
             for (name, value) in &imap_secrets {
                 redactor.learn(name, value);
             }
@@ -525,6 +535,41 @@ async fn serve(
             Some((imap_server, listener)) => {
                 imap_server.serve(listener).await.map_err(anyhow::Error::from)
             }
+            None => std::future::pending().await,
+        }
+    };
+
+    // The System One endpoint for local programs, when `decision.serve.listen` asks for one.
+    let decision_listener = match (
+        decisions.as_ref().and_then(|d| d.served.clone()),
+        cfg.decision.as_ref().and_then(|d| d.serve.as_ref()),
+    ) {
+        (Some(served), Some(serve)) if serve.listen.is_some() => {
+            let listen = serve.listen.as_deref().expect("checked above");
+            let api_key = match &serve.api_key_env {
+                Some(var) => {
+                    let key = marshal_core::env::var(var).ok_or_else(|| {
+                        anyhow::anyhow!("decision.serve.api_key_env: {var} is not set")
+                    })?;
+                    redactor.learn(var, &key);
+                    Some(key)
+                }
+                None => None,
+            };
+            let listener = marshal_decide::Listener::bind(listen)
+                .await
+                .map_err(|e| anyhow::anyhow!("decision.serve.listen: {e}"))?;
+            tracing::info!(listen, "System One endpoint listening");
+            Some((
+                marshal_decide::Listener::new(served, api_key, serve.max_request_bytes),
+                listener,
+            ))
+        }
+        _ => None,
+    };
+    let decision_task = async move {
+        match decision_listener {
+            Some((server, listener)) => server.serve(listener).await.map_err(anyhow::Error::from),
             None => std::future::pending().await,
         }
     };
@@ -645,11 +690,62 @@ async fn serve(
         r = dns_task => r,
         r = management_task => r,
         r = imap_task => r,
+        r = decision_task => r,
         _ = tokio::signal::ctrl_c() => {
             tracing::info!("shutting down");
             Ok(())
         }
     }
+}
+
+/// Load every decision model the config names, before the proxy is built.
+async fn load_decisions(
+    config_path: &std::path::Path,
+    redactor: &marshal_core::Redactor,
+) -> anyhow::Result<Option<marshal_decide::Loaded>> {
+    let cfg = marshal_config::load(config_path)?;
+    let Some(decision) = &cfg.decision else { return Ok(None) };
+    // The same refusal `build_runtime` makes, made first: an invalid config should name its
+    // mistake, not fail half way through a download.
+    let errors: Vec<String> = validate(&cfg)
+        .into_iter()
+        .filter(|d| matches!(d.severity, Severity::Error))
+        .map(|d| d.to_string())
+        .collect();
+    anyhow::ensure!(errors.is_empty(), "configuration has errors:\n{}", errors.join("\n"));
+    for model in decision.models.values() {
+        if let Some(var) = model.download.as_ref().and_then(|d| d.token_env.as_ref())
+            && let Some(token) = marshal_core::env::var(var)
+        {
+            redactor.learn(var, &token);
+        }
+    }
+    let base = config_path.parent().unwrap_or(std::path::Path::new("."));
+    Ok(Some(marshal_decide::load(decision, base).await?))
+}
+
+/// What an `embedded` mail classifier naming `model` is given: the loaded models, and a time
+/// limit just past the model's own, so the model's timeout is the one that fires.
+fn decision_lookup(
+    decisions: Option<&marshal_decide::Loaded>,
+    model: &str,
+) -> Option<(Arc<dyn marshal_core::DecisionService>, std::time::Duration)> {
+    let decisions = decisions?;
+    let timeout = decisions.models.get(model)?.timeout();
+    Some((
+        Arc::clone(&decisions.models) as Arc<dyn marshal_core::DecisionService>,
+        timeout + std::time::Duration::from_secs(1),
+    ))
+}
+
+/// [`decision_lookup`] for `config check`, which loads no model.
+fn decision_lookup_unloaded(
+    cfg: &marshal_config::model::Config,
+    model: &str,
+) -> Option<(Arc<dyn marshal_core::DecisionService>, std::time::Duration)> {
+    let decision = cfg.decision.as_ref()?;
+    let timeout = decision.models.get(model)?.timeout;
+    Some((Arc::new(marshal_decide::Unloaded::new(decision)), timeout))
 }
 
 /// Load the config and build everything derived from it.
@@ -661,6 +757,7 @@ fn build_runtime(
     config_path: &std::path::Path,
     profile_override: Option<String>,
     redactor: &marshal_core::Redactor,
+    served: Option<Arc<marshal_decide::Decisions>>,
 ) -> anyhow::Result<(
     marshal_proxy::runtime::Runtime,
     marshal_config::model::Config,
@@ -702,6 +799,19 @@ fn build_runtime(
 
     let deps = secret_deps(config_path, &cfg, redactor)?;
 
+    // One endpoint shared by every profile: the hosts are the same everywhere, and which
+    // profiles may reach them is policy's decision, not this one's.
+    let decision_endpoint = match (served, cfg.decision.as_ref().and_then(|d| d.serve.as_ref())) {
+        (Some(served), Some(serve)) if !serve.proxy_hosts.is_empty() => {
+            Some(Arc::new(marshal_decide::ProxyEndpoint::new(
+                serve.proxy_hosts.clone(),
+                served,
+                serve.max_request_bytes,
+            )))
+        }
+        _ => None,
+    };
+
     type Built = (
         Arc<marshal_policy::Chain>,
         Vec<Arc<dyn marshal_core::ResponseTransform>>,
@@ -735,6 +845,10 @@ fn build_runtime(
             // create a stateful SSE session. It must precede secret injection so client-side
             // credentials are removed before the mapped origin's credential is added.
             let mut responders: Vec<Arc<dyn marshal_core::RequestResponder>> = Vec::new();
+            if let Some(endpoint) = &decision_endpoint {
+                request.push(Arc::clone(endpoint) as Arc<dyn marshal_core::RequestTransform>);
+                responders.push(Arc::clone(endpoint) as Arc<dyn marshal_core::RequestResponder>);
+            }
             if let Some(spec) = &resolved.request_transforms.llm_router {
                 let router = Arc::new(marshal_llm::LlmRouter::new(spec.clone()));
                 request.push(Arc::clone(&router) as Arc<dyn marshal_core::RequestTransform>);
@@ -1394,9 +1508,14 @@ fn init_stdout(filter: tracing_subscriber::EnvFilter, format: LogFormat) {
 /// verbosity `--log` asks for everything else (`RequestTracingSink` always emits at
 /// info/warn); *which* detail level shows up is a property of which sink `serve` constructs,
 /// not of this filter.
+///
+/// ONNX Runtime's own log (target `ort`, from the embedded decision model) reports every graph
+/// optimisation pass at info; it is held at warn unless `--log` names it.
 fn filter_directive(level: &str, detail: LogDetail) -> String {
     let access = if detail == LogDetail::Log { "off" } else { "info" };
-    format!("{level},access={access}")
+    let ort =
+        if level.split(',').any(|d| d.trim_start().starts_with("ort")) { "" } else { ",ort=warn" };
+    format!("{level},access={access}{ort}")
 }
 
 fn init_tracing(
@@ -1506,6 +1625,7 @@ fn config_check(path: &std::path::Path, env_file: Option<&AppliedEnv>) -> ExitCo
                     imap,
                     |_| Some("x".repeat(32)),
                     |label, raw| imap_source(label, raw, &deps),
+                    |model| decision_lookup_unloaded(&cfg, model),
                 )
                 .map_err(|e| e.to_string())
             })
@@ -3504,6 +3624,7 @@ profile:
             &config,
             Some("profile-a".to_string()),
             &marshal_core::Redactor::default(),
+            None,
         )
         .expect("config builds");
 
@@ -3550,6 +3671,7 @@ profile:
             &config,
             Some("profile-a".to_string()),
             &marshal_core::Redactor::default(),
+            None,
         )
         .expect("config builds");
         let mut request = marshal_core::RequestContext {
@@ -3598,6 +3720,7 @@ request_transforms:
             &config,
             Some("profile-a".to_string()),
             &marshal_core::Redactor::default(),
+            None,
         )
         .expect("config builds");
         let profile: Arc<str> = Arc::from("profile-a");

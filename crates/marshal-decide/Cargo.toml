@@ -1,0 +1,41 @@
+[package]
+name = "marshal-decide"
+description = "System One decision models run in-process on ONNX Runtime: pinned downloads, device selection, and a /v1/systemone endpoint"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+marshal-core.workspace = true
+marshal-config.workspace = true
+marshal-http.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+rustls.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+# Laya's own Rust port, by the model's authors: tokenization, sequence building and calibration
+# that match the Python reference, checked there against recorded outputs. Not on crates.io yet,
+# so it is pinned to a reviewed commit (deny.toml allows exactly this repository).
+laya-onnx = { git = "https://github.com/NandhaKishorM/laya", rev = "94d7f2cbfff46b796ca8bd487179f02a952cd4dd", default-features = false, features = ["load-dynamic"] }
+# The same prerelease laya-onnx pins. `load-dynamic`: ONNX Runtime is loaded from a library the
+# operator names at startup, so the build downloads nothing and links no C++ binary. The
+# execution-provider features only compile in the code that asks the loaded library for a device.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-27", "cuda", "coreml", "directml", "qnn", "openvino"] }
+
+[dev-dependencies]
+marshal-mail.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

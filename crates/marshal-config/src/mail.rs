@@ -83,6 +83,21 @@ pub enum MailClassifierConfig {
         #[serde(default = "default_max_chunks")]
         max_chunks: usize,
     },
+    /// A model marshal runs itself, named under `decision.models`. Mail never leaves the
+    /// process. The model reads a long chunk as overlapping windows, so a chunk is never
+    /// judged on its beginning alone.
+    Embedded {
+        model: String,
+        #[serde(default = "default_threshold")]
+        threshold: f64,
+        /// The message text is split into chunks of at most this many characters, each
+        /// classified with the headers. A category's score is its highest over all chunks.
+        #[serde(default = "default_chunk_chars")]
+        max_chunk_chars: usize,
+        /// A message needing more chunks than this is withheld unclassified.
+        #[serde(default = "default_max_chunks")]
+        max_chunks: usize,
+    },
     /// No model: only the rules decide, so anything they do not match is served. Requires
     /// the acknowledgement because that is allow-by-default for unrecognised mail.
     RulesOnly { i_understand_unmatched_mail_is_allowed: bool },

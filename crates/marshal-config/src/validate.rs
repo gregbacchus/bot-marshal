@@ -65,6 +65,8 @@ pub fn validate(cfg: &Config) -> Vec<Diagnostic> {
         );
     }
 
+    check_decision(cfg, &mut out);
+
     if let Some(explicit) = &cfg.listeners.explicit
         && explicit.listen.is_empty()
     {
@@ -682,6 +684,149 @@ fn check_request_headers(
     }
 }
 
+/// `decision:` and the mail classifiers that name its models.
+fn check_decision(cfg: &Config, out: &mut Vec<Diagnostic>) {
+    use crate::decision::{is_commit, is_contained_path, is_sha256};
+    let mut error = |location: String, message: String| {
+        out.push(Diagnostic { severity: Severity::Error, location, message });
+    };
+    let models: std::collections::BTreeSet<&str> = cfg
+        .decision
+        .as_ref()
+        .map(|d| d.models.keys().map(String::as_str).collect())
+        .unwrap_or_default();
+
+    if let Some(imap) = &cfg.listeners.imap {
+        for (name, account) in &imap.accounts {
+            if let crate::mail::MailClassifierConfig::Embedded { model, .. } =
+                &account.filter.classifier
+                && !models.contains(model.as_str())
+            {
+                error(
+                    format!("listeners.imap.accounts.{name}.filter.classifier.model"),
+                    format!("no decision model named `{model}` under decision.models"),
+                );
+            }
+        }
+    }
+
+    let Some(decision) = &cfg.decision else { return };
+    if decision.models.is_empty() {
+        error("decision.models".into(), "empty — name at least one model".into());
+    }
+    if decision.runtime.threads == Some(0) {
+        error("decision.runtime.threads".into(), "must be at least 1, or unset".into());
+    }
+    for (name, model) in &decision.models {
+        let at = format!("decision.models.{name}");
+        if model.files.is_empty() {
+            error(format!("{at}.files"), "empty — list every file the model reads".into());
+        }
+        for (path, digest) in &model.files {
+            if !is_contained_path(path) {
+                error(
+                    format!("{at}.files"),
+                    format!("`{path}` must be a relative path inside `dir`, without `..`"),
+                );
+            }
+            if !is_sha256(digest) {
+                error(format!("{at}.files.{path}"), "must be a 64-character hex SHA-256".into());
+            }
+        }
+        if !model.files.contains_key("model.onnx") {
+            error(format!("{at}.files"), "must include `model.onnx`".into());
+        }
+        if model.concurrency == 0 {
+            error(format!("{at}.concurrency"), "must be at least 1".into());
+        }
+        if model.max_state_chars == 0 {
+            error(format!("{at}.max_state_chars"), "must be at least 1".into());
+        }
+        if model.timeout.is_zero() {
+            error(format!("{at}.timeout"), "must be longer than zero".into());
+        }
+        if let Some(download) = &model.download {
+            if !is_commit(&download.revision) {
+                error(
+                    format!("{at}.download.revision"),
+                    "must be a full 40-character commit hash; branch and tag names move".into(),
+                );
+            }
+            let repo_ok = download.repo.split('/').count() == 2
+                && download.repo.split('/').all(|part| {
+                    !part.is_empty()
+                        && part.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+                        && part != "."
+                        && part != ".."
+                });
+            if !repo_ok {
+                error(format!("{at}.download.repo"), "must be `owner/name`".into());
+            }
+            if let Some(sub) = &download.subfolder
+                && !is_contained_path(sub.trim_matches('/'))
+            {
+                error(format!("{at}.download.subfolder"), "must be a relative path".into());
+            }
+            let base = download.base_url.trim_end_matches('/');
+            let loopback_http = base.strip_prefix("http://").is_some_and(|rest| {
+                let host = rest.rsplit_once(':').map_or(rest, |(h, _)| h);
+                host == "localhost"
+                    || host
+                        .trim_start_matches('[')
+                        .trim_end_matches(']')
+                        .parse::<std::net::IpAddr>()
+                        .is_ok_and(|ip| ip.is_loopback())
+            });
+            if !(base.starts_with("https://") || loopback_http) || base.matches('/').count() > 2 {
+                error(
+                    format!("{at}.download.base_url"),
+                    "must be `https://host`, with no path".into(),
+                );
+            }
+        }
+    }
+    if let Some(serve) = &decision.serve {
+        if serve.listen.is_none() && serve.proxy_hosts.is_empty() {
+            error(
+                "decision.serve".into(),
+                "set `listen`, `proxy_hosts`, or both; as written nothing is served".into(),
+            );
+        }
+        if let Some(listen) = &serve.listen {
+            match listen.parse::<std::net::SocketAddr>() {
+                Ok(addr) if addr.ip().is_loopback() => {}
+                Ok(_) => error(
+                    "decision.serve.listen".into(),
+                    "must be a loopback address: the endpoint speaks plain HTTP".into(),
+                ),
+                Err(_) => error("decision.serve.listen".into(), "must be `ip:port`".into()),
+            }
+        }
+        for (i, host) in serve.proxy_hosts.iter().enumerate() {
+            if host.is_empty()
+                || host.contains(['/', ':', ' '])
+                || host.parse::<std::net::IpAddr>().is_ok()
+            {
+                error(
+                    format!("decision.serve.proxy_hosts[{i}]"),
+                    "must be a host name, without a scheme, port or path".into(),
+                );
+            }
+        }
+        for (client, model) in &serve.models {
+            if !decision.models.contains_key(model) {
+                error(
+                    format!("decision.serve.models.{client}"),
+                    format!("no decision model named `{model}`"),
+                );
+            }
+        }
+        if serve.max_request_bytes == 0 {
+            error("decision.serve.max_request_bytes".into(), "must be at least 1".into());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -706,6 +851,47 @@ mod tests {
             ..Default::default()
         });
         assert!(!validate(&cfg).iter().any(|d| d.location == "profiles.p.default_action"));
+    }
+
+    #[test]
+    fn decision_models_are_checked_where_they_are_named() {
+        let digest = "a".repeat(64);
+        let decision: crate::decision::DecisionConfig = crate::from_yaml(&format!(
+            "models:\n  laya:\n    dir: m\n    files: {{ model.onnx: {digest}, ../x: {digest}, a.json: nothex }}\n\
+             \x20   download: {{ repo: owner/name, revision: main }}\n\
+             serve: {{ listen: '0.0.0.0:1', proxy_hosts: ['https://x'], models: {{ laya: nope }} }}\n"
+        ))
+        .unwrap();
+        let mut cfg = Config { decision: Some(decision), ..Default::default() };
+        let errors: Vec<String> = validate(&cfg)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| d.location)
+            .collect();
+        for expected in [
+            "decision.models.laya.files",
+            "decision.models.laya.files.a.json",
+            "decision.models.laya.download.revision",
+            "decision.serve.listen",
+            "decision.serve.proxy_hosts[0]",
+            "decision.serve.models.laya",
+        ] {
+            assert!(errors.iter().any(|e| e == expected), "{expected} not in {errors:?}");
+        }
+
+        let good: crate::decision::DecisionConfig = crate::from_yaml(&format!(
+            "models:\n  laya:\n    dir: m\n    files: {{ model.onnx: {digest} }}\n\
+             \x20   download: {{ repo: owner/name, revision: {} }}\n\
+             serve: {{ listen: '127.0.0.1:11435', proxy_hosts: [systemone.marshal.internal] }}\n",
+            "0".repeat(40)
+        ))
+        .unwrap();
+        cfg.decision = Some(good);
+        assert!(
+            !validate(&cfg)
+                .iter()
+                .any(|d| d.severity == Severity::Error && d.location.starts_with("decision"))
+        );
     }
 
     #[test]

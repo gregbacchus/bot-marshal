@@ -63,6 +63,9 @@ pub struct Config {
     /// and refuses to use one that is group- or world-readable.
     #[serde(default)]
     pub state_dir: Option<String>,
+    /// System One decision models marshal runs itself. See [`crate::decision`].
+    #[serde(default)]
+    pub decision: Option<crate::decision::DecisionConfig>,
     /// A `KEY=value` file loaded into *marshal's own* environment at startup, so an
     /// `{ type: env, var: ... }` secret source can be fed from a file kept next to the config
     /// instead of from whatever exported the variable.

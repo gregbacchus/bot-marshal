@@ -13,6 +13,7 @@ use crate::message::MailView;
 use crate::redact::{Redactions, redact_text};
 use crate::rules::{CompiledRules, RuleError};
 use crate::synth;
+use marshal_core::DecisionService;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Outcome {
@@ -129,9 +130,35 @@ pub struct MailFilter {
 }
 
 impl MailFilter {
-    /// Build from config, including the System One client it names.
+    /// Build from config, including the System One client it names. A config naming an
+    /// embedded model needs [`Self::with_decisions`].
     pub fn new(config: MailFilterConfig) -> Result<Self, BuildError> {
+        Self::with_decisions(config, None)
+    }
+
+    /// [`Self::new`], with the models marshal runs itself for an `embedded` classifier.
+    pub fn with_decisions(
+        config: MailFilterConfig,
+        decisions: Option<(Arc<dyn DecisionService>, std::time::Duration)>,
+    ) -> Result<Self, BuildError> {
         let classifier: Option<Arc<dyn MailClassifier>> = match &config.classifier {
+            MailClassifierConfig::Embedded { model, max_chunk_chars, max_chunks, .. } => {
+                let Some((service, timeout)) = decisions else {
+                    return Err(BuildError::Classifier(format!(
+                        "embedded model {model} needs decision.models configured"
+                    )));
+                };
+                Some(Arc::new(
+                    SystemOneMailClassifier::embedded(
+                        model.clone(),
+                        service,
+                        timeout,
+                        *max_chunk_chars,
+                        *max_chunks,
+                    )
+                    .map_err(BuildError::Classifier)?,
+                ))
+            }
             MailClassifierConfig::SystemOne {
                 model,
                 base_url,
@@ -185,7 +212,8 @@ impl MailFilter {
         classifier: Option<Arc<dyn MailClassifier>>,
     ) -> Result<Self, BuildError> {
         let default_threshold = match &config.classifier {
-            MailClassifierConfig::SystemOne { threshold, .. } => *threshold,
+            MailClassifierConfig::SystemOne { threshold, .. }
+            | MailClassifierConfig::Embedded { threshold, .. } => *threshold,
             MailClassifierConfig::RulesOnly { .. } => 1.0,
         };
         check_threshold(default_threshold).map_err(BuildError::Classifier)?;

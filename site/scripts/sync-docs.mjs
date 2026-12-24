@@ -40,6 +40,7 @@ const DESCRIPTIONS = {
   'configuration/oauth2': 'Grants, private-key client auth, and capturing an agent-driven OAuth flow in band.',
   'configuration/identity': 'Which agent is connecting, and marshal run.',
   'configuration/mail': 'Give agents read-only IMAP access to a mailbox, with sign-in, identity and other restricted mail withheld or redacted, and Gmail or Outlook OAuth2 login.',
+  'configuration/decision-models': 'Run a System One decision model inside marshal on ONNX Runtime, on CPU, GPU or NPU, for mail filtering and as a /v1/systemone endpoint for local programs and agents.',
   'configuration/secret-injection-examples': 'Worked examples of injecting real credentials at the boundary.',
   'adr/index': 'Why the design is the way it is.',
 };

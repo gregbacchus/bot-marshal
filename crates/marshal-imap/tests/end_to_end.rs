@@ -485,17 +485,24 @@ fn config_refuses_unsafe_listeners() {
         "P" => Some("pw".into()),
         _ => None,
     };
+    let no_models =
+        |_: &str| -> Option<(Arc<dyn marshal_core::DecisionService>, std::time::Duration)> { None };
     let ok: marshal_config::mail::ImapListener =
         marshal_config::from_yaml(&yaml("127.0.0.1:1143", "tls")).unwrap();
-    let (_, secrets) = ImapServer::build(&ok, env, source).unwrap();
+    let (_, secrets) = ImapServer::build(&ok, env, source, no_models).unwrap();
     assert_eq!(secrets.len(), 1, "the agent token; the caller seeds from sources it built");
     let public: marshal_config::mail::ImapListener =
         marshal_config::from_yaml(&yaml("0.0.0.0:1143", "tls")).unwrap();
-    assert!(ImapServer::build(&public, env, source).unwrap_err().to_string().contains("loopback"));
+    assert!(
+        ImapServer::build(&public, env, source, no_models)
+            .unwrap_err()
+            .to_string()
+            .contains("loopback")
+    );
     let plain: marshal_config::mail::ImapListener =
         marshal_config::from_yaml(&yaml("127.0.0.1:1143", "plain")).unwrap();
     assert!(
-        ImapServer::build(&plain, env, source)
+        ImapServer::build(&plain, env, source, no_models)
             .unwrap_err()
             .to_string()
             .contains("upstream.security")
@@ -507,14 +514,17 @@ fn config_refuses_unsafe_listeners() {
     let bad_flag: marshal_config::mail::ImapListener =
         marshal_config::from_yaml(&bad_flag).unwrap();
     assert!(
-        ImapServer::build(&bad_flag, env, source)
+        ImapServer::build(&bad_flag, env, source, no_models)
             .unwrap_err()
             .to_string()
             .contains("writes[0].flags")
     );
     let short = |name: &str| if name == "T" { Some("short".into()) } else { Some("pw".into()) };
     assert!(
-        ImapServer::build(&ok, short, source).unwrap_err().to_string().contains("login_token_env")
+        ImapServer::build(&ok, short, source, no_models)
+            .unwrap_err()
+            .to_string()
+            .contains("login_token_env")
     );
     let _ = BTreeMap::<(), ()>::new();
 }

@@ -25,6 +25,17 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      # The embedded decision model loads ONNX Runtime at run time, never at build time. Its
+      # tests need a real library, so fetch the CPU build from PyPI by pinned version and hash
+      # and point the tests at it. Without one they skip; the build itself needs nothing.
+      - name: ONNX Runtime for the decision-model tests
+        run: |
+          printf 'onnxruntime==1.32.0 --hash=sha256:02ea12a28c069ea8510093d95a7f6ff8126bfd9fc5c0d3381c03b80fb2b424ba\n' > "$RUNNER_TEMP/ort.txt"
+          python3 -m pip download --no-deps --only-binary=:all: --python-version 3.13 \
+            --platform manylinux_2_28_x86_64 --require-hashes -r "$RUNNER_TEMP/ort.txt" -d "$RUNNER_TEMP/ort"
+          python3 -I -c "import glob, sys, zipfile; z = zipfile.ZipFile(glob.glob(sys.argv[1] + '/*.whl')[0]); [z.extract(n, sys.argv[1]) for n in z.namelist() if n.startswith('onnxruntime/capi/libonnxruntime.so')]" "$RUNNER_TEMP/ort"
+          echo "MARSHAL_TEST_ORT_DYLIB=$(ls "$RUNNER_TEMP"/ort/onnxruntime/capi/libonnxruntime.so.*)" >> "$GITHUB_ENV"
+
       - name: Test
         run: cargo test --workspace
 
