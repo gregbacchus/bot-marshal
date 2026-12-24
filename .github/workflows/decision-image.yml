@@ -75,7 +75,7 @@ jobs:
           # The image runs as uid 65532; let it write the CA, then read everything.
           chmod a+rwx t/ca
           docker run --rm -v "$PWD/t:/t" marshal-decision:ci --config /t/marshal.yaml ca init > /dev/null
-          chmod -R a+rX t
+          chmod a+r t/marshal.yaml
           docker run --rm -v "$PWD/t:/t:ro" marshal-decision:ci --config /t/marshal.yaml config check
           docker run -d --name marshal --network host -e DECISION_KEY=ci -e MARSHAL_LOG_SINK=stdout \
             -v "$PWD/t:/t:ro" marshal-decision:ci --config /t/marshal.yaml serve
