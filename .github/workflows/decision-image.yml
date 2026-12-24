@@ -72,7 +72,9 @@ jobs:
             echo '    proxy_hosts: [systemone.marshal.internal]'
           } > t/marshal.yaml
           cat t/marshal.yaml
-          docker run --rm -u "$(id -u)" -v "$PWD/t:/t" marshal-decision:ci --config /t/marshal.yaml ca init > /dev/null
+          # The image runs as uid 65532; let it write the CA, then read everything.
+          chmod a+rwx t/ca
+          docker run --rm -v "$PWD/t:/t" marshal-decision:ci --config /t/marshal.yaml ca init > /dev/null
           chmod -R a+rX t
           docker run --rm -v "$PWD/t:/t:ro" marshal-decision:ci --config /t/marshal.yaml config check
           docker run -d --name marshal --network host -e DECISION_KEY=ci -e MARSHAL_LOG_SINK=stdout \
