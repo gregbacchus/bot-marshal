@@ -40,17 +40,29 @@ def main():
         if not os.path.isfile(os.path.join(source, name)):
             sys.exit(f"{source} has no {name}; is it a Laya ONNX export?")
 
+    import tempfile
+
+    import onnx
     from onnxruntime.quantization import QuantType, quantize_dynamic
 
     os.makedirs(os.path.join(out, "tokenizer"), exist_ok=True)
-    # The sidecar is named after the output file (model.onnx.data), which is the layout the
-    # loader expects.
-    quantize_dynamic(
-        os.path.join(source, "model.onnx"),
-        os.path.join(out, "model.onnx"),
-        weight_type=QuantType.QInt8,
-        use_external_data_format=True,
-    )
+    with tempfile.TemporaryDirectory() as work:
+        # The exporter records shapes for intermediate values that ONNX's own shape inference,
+        # which the quantizer runs over the whole graph, disagrees with on a real Laya export.
+        # Drop them; inference recomputes what it needs. Weights and operators are untouched.
+        model = onnx.load(os.path.join(source, "model.onnx"))
+        del model.graph.value_info[:]
+        cleaned = os.path.join(work, "model.onnx")
+        onnx.save_model(model, cleaned, save_as_external_data=True, location="model.onnx.data")
+        del model
+        # The sidecar is named after the output file (model.onnx.data), which is the layout the
+        # loader expects.
+        quantize_dynamic(
+            cleaned,
+            os.path.join(out, "model.onnx"),
+            weight_type=QuantType.QInt8,
+            use_external_data_format=True,
+        )
     for name in COPIED:
         shutil.copyfile(os.path.join(source, name), os.path.join(out, name))
 
