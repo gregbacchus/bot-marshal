@@ -89,8 +89,9 @@ The example lives in a namespace of your choosing. In Nushell, from `examples/ku
 kubectl create namespace bot-marshal
 
 # The CA marshal signs intercepted connections with. Make it once, on your own machine.
+# `ca init` resolves these paths against the current directory, not the config file.
 mkdir ca
-"tls:\n  ca_cert: ca.crt\n  ca_key: ca.key\nprofile:\n  default_action: deny\n" | save ca/ca-init.yaml
+"tls:\n  ca_cert: ca/ca.crt\n  ca_key: ca/ca.key\nprofile:\n  default_action: deny\n" | save ca/ca-init.yaml
 marshal --config ca/ca-init.yaml ca init
 
 # The key goes to marshal alone; agents get the certificate.
