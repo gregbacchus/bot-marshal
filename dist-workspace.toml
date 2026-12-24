@@ -29,3 +29,8 @@ formula = "bot-marshal"
 # formula) step outright, since it needs every target's artifacts to be meaningful and a pull
 # request never publishes anyway. See the comments at each edit's site in release.yml.
 allow-dirty = ["ci"]
+
+# GitHub retired the macOS 14 runner image on November 2, 2026, and dist's default for Apple
+# Silicon is still macos-14, which cancelled every release run from v0.11.0 on.
+[dist.github-custom-runners]
+aarch64-apple-darwin = "macos-15"
