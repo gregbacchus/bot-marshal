@@ -343,8 +343,13 @@ impl MailFilter {
         if redact_text(subject, &strict).1.any() {
             return None;
         }
+        // Without a sender, only the subject rules can match. A message withheld for its
+        // sender may still have a subject a rule would withhold on its own.
+        let alone = MailView { subject: subject.to_owned(), ..Default::default() };
+        if self.rules.matches(&alone).is_some() {
+            return None;
+        }
         if let Some(classifier) = &self.classifier {
-            let alone = MailView { subject: subject.to_owned(), ..Default::default() };
             let scores = classifier.score(&alone, &self.config.categories).await.ok()?;
             for category in &self.config.categories {
                 let p = scores.get(&category.name)?;
@@ -442,20 +447,25 @@ impl MailFilter {
         verdict
     }
 
-    /// The bytes to serve for a message, given its verdict. `accessor` names who asked, for
-    /// the log line that every withheld message produces: the placeholder tells the agent
-    /// the attempt was logged, and this is that log.
-    pub fn render(&self, raw: &[u8], verdict: &Verdict, accessor: &str) -> Vec<u8> {
+    /// Record that an agent was served a placeholder. The placeholder tells the agent the
+    /// attempt was logged; this is that log. Call it on every serve, cached or not.
+    pub fn log_withheld_access(&self, verdict: &Verdict, accessor: &str) {
+        tracing::warn!(
+            target: "marshal::mail::access",
+            accessor,
+            content_id = %verdict.content_id,
+            reasons = ?verdict.reasons,
+            "withheld message requested"
+        );
+    }
+
+    /// The bytes to serve for a message, given its verdict. Pure: logging a withheld
+    /// message's access is [`Self::log_withheld_access`], because a served message may come
+    /// from a cache rather than from here.
+    pub fn render(&self, raw: &[u8], verdict: &Verdict) -> Vec<u8> {
         match verdict.outcome {
             Outcome::Allow => raw.to_vec(),
             Outcome::Block => {
-                tracing::warn!(
-                    target: "marshal::mail::access",
-                    accessor,
-                    content_id = %verdict.content_id,
-                    reasons = ?verdict.reasons,
-                    "withheld message requested"
-                );
                 let fallback;
                 let notice = match &verdict.notice {
                     Some(notice) => notice,

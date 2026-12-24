@@ -1453,6 +1453,7 @@ dependencies = [
  "marshal-core",
  "marshal-dns",
  "marshal-http",
+ "marshal-imap",
  "marshal-judge",
  "marshal-launch",
  "marshal-llm",
@@ -1532,6 +1533,25 @@ dependencies = [
  "tokio-rustls",
  "tracing",
  "webpki-roots",
+]
+
+[[package]]
+name = "marshal-imap"
+version = "0.12.0"
+dependencies = [
+ "async-trait",
+ "futures",
+ "mail-parser",
+ "marshal-config",
+ "marshal-core",
+ "marshal-http",
+ "marshal-mail",
+ "moka",
+ "rustls",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
 ]
 
 [[package]]

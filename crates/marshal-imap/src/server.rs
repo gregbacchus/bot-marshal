@@ -1,0 +1,147 @@
+//! Building accounts from config and accepting agent connections.
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use marshal_config::mail::{ImapListener, MailSecurity};
+use marshal_mail::MailFilter;
+use tokio::net::TcpListener;
+
+use crate::session::{self, Account};
+use crate::upstream::UpstreamTarget;
+
+#[derive(Debug, thiserror::Error)]
+pub enum BuildError {
+    #[error("listeners.imap.listen: {0}")]
+    Listen(String),
+    #[error("listeners.imap.accounts.{account}.{field}: {reason}")]
+    Account { account: String, field: &'static str, reason: String },
+    #[error("listeners.imap.accounts.{account}.filter: {source}")]
+    Filter {
+        account: String,
+        #[source]
+        source: marshal_mail::BuildError,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct ImapServer {
+    listen: SocketAddr,
+    accounts: Arc<BTreeMap<String, Arc<Account>>>,
+}
+
+impl ImapServer {
+    /// Build every account, reading credentials from marshal's environment through `env`.
+    /// Returns the secret values read, so the caller can teach its redactor before anything
+    /// is logged.
+    pub fn build(
+        config: &ImapListener,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> Result<(Self, Vec<(String, String)>), BuildError> {
+        let listen = check_listen(&config.listen)?;
+        let mut accounts = BTreeMap::new();
+        let mut secrets = Vec::new();
+        if config.accounts.is_empty() {
+            return Err(BuildError::Listen("at least one account is required".into()));
+        }
+        for (name, account) in &config.accounts {
+            let invalid = |field: &'static str, reason: String| BuildError::Account {
+                account: name.clone(),
+                field,
+                reason,
+            };
+            let token =
+                env(&account.login_token_env).filter(|t| t.len() >= 16).ok_or_else(|| {
+                    invalid(
+                        "login_token_env",
+                        format!(
+                            "{} must be set to at least 16 characters",
+                            account.login_token_env
+                        ),
+                    )
+                })?;
+            let password = env(&account.upstream.password_env).ok_or_else(|| {
+                invalid(
+                    "upstream.password_env",
+                    format!("{} is not set", account.upstream.password_env),
+                )
+            })?;
+            let tls = match account.upstream.security {
+                MailSecurity::Tls => true,
+                MailSecurity::Plain if is_loopback(&account.upstream.host) => false,
+                MailSecurity::Plain => {
+                    return Err(invalid(
+                        "upstream.security",
+                        "plain is only allowed for a loopback mail server".into(),
+                    ));
+                }
+            };
+            if account.classify_concurrency == 0 {
+                return Err(invalid("classify_concurrency", "must be at least 1".into()));
+            }
+            let filter = MailFilter::new(account.filter.clone())
+                .map_err(|source| BuildError::Filter { account: name.clone(), source })?;
+            secrets.push((format!("imap:{name}:token"), token.clone()));
+            secrets.push((format!("imap:{name}:password"), password.clone()));
+            accounts.insert(
+                name.clone(),
+                Arc::new(Account {
+                    name: name.clone(),
+                    token,
+                    target: UpstreamTarget {
+                        host: account.upstream.host.clone(),
+                        port: account.upstream.port,
+                        tls,
+                        username: account.upstream.username.clone(),
+                        password,
+                    },
+                    drafts_mailbox: account.drafts_mailbox.clone(),
+                    filter: Arc::new(filter),
+                    concurrency: account.classify_concurrency,
+                    max_search_results: account.max_search_results,
+                    cache: moka::future::Cache::new(account.filter.cache_entries),
+                }),
+            );
+        }
+        Ok((Self { listen, accounts: Arc::new(accounts) }, secrets))
+    }
+
+    /// For tests and embedding: accounts built by the caller.
+    pub fn with_accounts(listen: SocketAddr, accounts: Vec<Account>) -> Self {
+        let accounts =
+            accounts.into_iter().map(|a| (a.name.clone(), Arc::new(a))).collect::<BTreeMap<_, _>>();
+        Self { listen, accounts: Arc::new(accounts) }
+    }
+
+    pub async fn bind(&self) -> std::io::Result<TcpListener> {
+        TcpListener::bind(self.listen).await
+    }
+
+    /// Accept connections until the listener fails.
+    pub async fn serve(self, listener: TcpListener) -> std::io::Result<()> {
+        tracing::info!(target: "marshal::imap", listen = %listener.local_addr()?, accounts = ?self.accounts.keys().collect::<Vec<_>>(), "imap listener ready");
+        loop {
+            let (stream, _) = listener.accept().await?;
+            let accounts = self.accounts.clone();
+            tokio::spawn(session::serve(stream, accounts));
+        }
+    }
+}
+
+fn check_listen(listen: &str) -> Result<SocketAddr, BuildError> {
+    let addr: SocketAddr =
+        listen.parse().map_err(|_| BuildError::Listen(format!("{listen} is not host:port")))?;
+    if !addr.ip().is_loopback() {
+        return Err(BuildError::Listen(format!(
+            "{listen} is not a loopback address; the IMAP listener has no TLS, so it only \
+             listens on loopback"
+        )));
+    }
+    Ok(addr)
+}
+
+fn is_loopback(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}

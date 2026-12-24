@@ -37,11 +37,12 @@ so an untrusted agent cannot redeem its own code
 which learns a credential whose OAuth application marshal does not control by observing a real
 login ([ADR-0034](adr/0034-bootstrap-capture-reads-the-token-exchange.md)).
 
-⁴ The mail filter (`marshal-mail`) is built and tested: rules, System One classification
-through a local decision service, redaction, withheld-message placeholders and draft
-moderation, all failing closed — see [ADR-0046](adr/0046-mail-access-is-filtered-per-message-and-fails-closed.md).
-It is not yet reachable from `marshal.yaml`: the IMAP listener that serves it is next, then an
-in-process model in place of the HTTP decision service.
+⁴ [Mailbox access](configuration/mail.md) works: `listeners.imap` serves filtered, read-only
+mail with moderated drafts, classifying through a local System One decision service and
+failing closed — see [ADR-0046](adr/0046-mail-access-is-filtered-per-message-and-fails-closed.md).
+Next: an in-process model in place of the HTTP decision service. Not yet built: OAuth2
+(`XOAUTH2`) upstream login, TLS on the agent-facing listener, and identity resolvers for IMAP
+connections (an account's token is its identity).
 
 ## Removed
 
@@ -116,6 +117,7 @@ without a network.
 | `marshal-judge` | the LLM judge layer: providers, structured verdicts, cache, breaker |
 | `marshal-llm` | model-table routing, OpenAI/Anthropic JSON and SSE translation, and native System One decision routing |
 | `marshal-mail` | the mail filter: rules, System One mail classification, redaction, withheld-message placeholders, draft moderation |
+| `marshal-imap` | the IMAP listener agents read mail through, and marshal's own connection to the mail server |
 | `marshal-launch` | `marshal run`: netns and cgroup isolation, identity registration |
 | `marshal-http` | the upstream guard, and the one-shot client for calls marshal makes as itself |
 | `marshal-proxy` | listeners, CONNECT, SOCKS5, MITM, streaming |

@@ -278,3 +278,71 @@ pub fn default_draft_categories() -> Vec<MailCategory> {
         ),
     ]
 }
+
+/// `listeners.imap`: the IMAP port agents use to read mail through marshal.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImapListener {
+    /// A loopback `host:port`. The listener speaks plain IMAP (no TLS), so it refuses any
+    /// address another machine could reach.
+    pub listen: String,
+    /// Mailboxes, by the name an agent logs in with.
+    pub accounts: std::collections::BTreeMap<String, MailAccount>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MailAccount {
+    /// Variable in marshal's environment holding the password the agent logs in with. It
+    /// opens this account through marshal only; it is not the mailbox password.
+    pub login_token_env: String,
+    pub upstream: MailUpstream,
+    /// The one mailbox an agent may write to, with `APPEND`, after moderation.
+    #[serde(default = "default_drafts_mailbox")]
+    pub drafts_mailbox: String,
+    pub filter: MailFilterConfig,
+    /// Messages classified at once when a fetch needs several.
+    #[serde(default = "default_classify_concurrency")]
+    pub classify_concurrency: usize,
+    /// A search on message content is answered only when every hit can be checked; above
+    /// this many hits the agent is asked to narrow it.
+    #[serde(default = "default_search_limit")]
+    pub max_search_results: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MailUpstream {
+    pub host: String,
+    #[serde(default = "default_imaps_port")]
+    pub port: u16,
+    #[serde(default)]
+    pub security: MailSecurity,
+    pub username: String,
+    /// Variable in marshal's environment holding the mailbox password (for most providers,
+    /// an app password). The agent never sees it.
+    pub password_env: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MailSecurity {
+    /// Implicit TLS, normally port 993.
+    #[default]
+    Tls,
+    /// No encryption. Accepted only for a loopback server: a local bridge or a test server.
+    Plain,
+}
+
+fn default_drafts_mailbox() -> String {
+    "Drafts".into()
+}
+fn default_classify_concurrency() -> usize {
+    4
+}
+fn default_search_limit() -> usize {
+    500
+}
+fn default_imaps_port() -> u16 {
+    993
+}

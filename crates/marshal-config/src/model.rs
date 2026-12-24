@@ -139,6 +139,9 @@ pub struct Listeners {
     pub dns: Option<DnsListener>,
     #[serde(default)]
     pub management: Option<ManagementListener>,
+    /// Filtered mailbox access for agents. See [`crate::mail`].
+    #[serde(default)]
+    pub imap: Option<crate::mail::ImapListener>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

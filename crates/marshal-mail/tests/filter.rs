@@ -80,7 +80,7 @@ async fn ordinary_mail_is_served_unchanged() {
     let filter = MailFilter::with_classifier(config(""), Scripted::scores(LOW)).unwrap();
     let verdict = filter.decide(NEWSLETTER).await;
     assert_eq!(verdict.outcome, Outcome::Allow);
-    assert_eq!(filter.render(NEWSLETTER, &verdict, "agent"), NEWSLETTER);
+    assert_eq!(filter.render(NEWSLETTER, &verdict), NEWSLETTER);
 }
 
 #[tokio::test]
@@ -112,7 +112,7 @@ async fn a_model_yes_above_threshold_withholds_and_serves_only_a_placeholder() {
     let filter = MailFilter::with_classifier(config(""), classifier).unwrap();
     let verdict = filter.decide(RESET_IN_BODY).await;
     assert_eq!(verdict.outcome, Outcome::Block);
-    let served = filter.render(RESET_IN_BODY, &verdict, "agent");
+    let served = filter.render(RESET_IN_BODY, &verdict);
     let text = String::from_utf8(served.clone()).unwrap();
     assert!(!text.contains("482913"));
     assert!(!text.contains("bank.example"));
@@ -196,7 +196,7 @@ Content-Transfer-Encoding: base64\r\n\r\nJVBERi0=\r\n--b--\r\n";
     let filter = MailFilter::with_classifier(config(""), Scripted::scores(LOW)).unwrap();
     let verdict = filter.decide(raw).await;
     assert_eq!(verdict.outcome, Outcome::Redact);
-    let served = filter.render(raw, &verdict, "agent");
+    let served = filter.render(raw, &verdict);
     let view = MailView::parse(&served).unwrap();
     assert!(!view.text.contains("551204"));
     assert!(!view.text.contains("a8F3kd92LmQ0xZ7wP1"));
@@ -222,7 +222,7 @@ async fn redaction_can_be_limited_to_redact_categories() {
     let filter = MailFilter::with_classifier(cfg, Scripted::scores(&[("codes", 0.9)])).unwrap();
     let verdict = filter.decide(raw).await;
     assert_eq!(verdict.outcome, Outcome::Redact);
-    assert!(!String::from_utf8(filter.render(raw, &verdict, "agent")).unwrap().contains("551204"));
+    assert!(!String::from_utf8(filter.render(raw, &verdict)).unwrap().contains("551204"));
 }
 
 #[test]
@@ -273,7 +273,7 @@ async fn a_withheld_message_keeps_its_subject_only_when_the_subject_is_harmless(
     )
     .unwrap();
     let verdict = filter.decide(RESET_IN_BODY).await;
-    let view = MailView::parse(&filter.render(RESET_IN_BODY, &verdict, "agent")).unwrap();
+    let view = MailView::parse(&filter.render(RESET_IN_BODY, &verdict)).unwrap();
     assert_eq!(view.subject, "[Withheld] Important");
 
     // The subject alone is flagged.
@@ -285,7 +285,7 @@ async fn a_withheld_message_keeps_its_subject_only_when_the_subject_is_harmless(
     )
     .unwrap();
     let verdict = filter.decide(RESET_IN_BODY).await;
-    let view = MailView::parse(&filter.render(RESET_IN_BODY, &verdict, "agent")).unwrap();
+    let view = MailView::parse(&filter.render(RESET_IN_BODY, &verdict)).unwrap();
     assert_eq!(view.subject, "[Withheld by bot-marshal]");
 
     // A subject rule match, or a code in the subject, hides it without asking.
@@ -293,6 +293,13 @@ async fn a_withheld_message_keeps_its_subject_only_when_the_subject_is_harmless(
     let raw = b"From: a@shop.example\r\nSubject: Your verification code\r\n\r\nhi\r\n";
     let verdict = filter.decide(raw).await;
     assert_eq!(verdict.notice.as_ref().unwrap().subject, None);
+    let raw = b"From: no-reply@accounts.google.com\r\nSubject: Reset your password\r\n\r\nhi\r\n";
+    let verdict = filter.decide(raw).await;
+    assert_eq!(
+        verdict.notice.as_ref().unwrap().subject,
+        None,
+        "a sender match still checks subject rules"
+    );
     let raw = b"From: no-reply@accounts.google.com\r\nSubject: 551204 is yours\r\n\r\nhi\r\n";
     let verdict = filter.decide(raw).await;
     assert_eq!(verdict.notice.as_ref().unwrap().subject, None);

@@ -56,9 +56,10 @@ probabilities are not calibrated for this task.
    for money, payment changes or account access) scores at or above the threshold. The
    refusal names what failed and never the draft's content. Failures refuse.
 
-The model runs behind a local System One service for now; an in-process model is the next
-step and plugs in behind the same classifier interface. This record stays Proposed until the
-IMAP listener that applies it lands.
+The agent reaches mail only through marshal's own loopback IMAP listener, logging in with a
+marshal-issued token; marshal holds the mailbox password. The model runs behind a local
+System One service for now; an in-process model is the next step and plugs in behind the same
+classifier interface. This record is Proposed until the change introducing it is reviewed.
 
 ## Alternatives considered
 

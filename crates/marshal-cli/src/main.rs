@@ -488,6 +488,32 @@ async fn serve(
         tracing::info!(secrets = ?secret_names, "boundary secret injection active");
     }
 
+    // The IMAP listener's mailbox passwords and agent tokens are secrets too, and are taught
+    // to the redactor here for the same reason: before any record can be written.
+    let imap = match &cfg.listeners.imap {
+        Some(imap_cfg) => {
+            let (imap_server, imap_secrets) =
+                marshal_imap::ImapServer::build(imap_cfg, marshal_core::env::var)?;
+            for (name, value) in &imap_secrets {
+                redactor.learn(name, value);
+            }
+            let listener = imap_server
+                .bind()
+                .await
+                .map_err(|e| anyhow::anyhow!("listeners.imap.listen: {e}"))?;
+            Some((imap_server, listener))
+        }
+        None => None,
+    };
+    let imap_task = async move {
+        match imap {
+            Some((imap_server, listener)) => {
+                imap_server.serve(listener).await.map_err(anyhow::Error::from)
+            }
+            None => std::future::pending().await,
+        }
+    };
+
     // Per-request lines go through the log at whatever detail `--log-detail` asks for — see
     // `init_tracing`, which also pins the "access" target's level so the general `--log`
     // verbosity can't accidentally suppress them. `--audit-log` is separate: a durable,
@@ -603,6 +629,7 @@ async fn serve(
         r = server.run(|_| {}) => r.map_err(Into::into),
         r = dns_task => r,
         r = management_task => r,
+        r = imap_task => r,
         _ = tokio::signal::ctrl_c() => {
             tracing::info!("shutting down");
             Ok(())
@@ -1449,6 +1476,17 @@ fn config_check(path: &std::path::Path, env_file: Option<&AppliedEnv>) -> ExitCo
     // command whose whole job is to catch it rather than at the next start.
     if let Err(e) = check_secret_specs(path, &cfg) {
         eprintln!("error: {e:#}");
+        eprintln!("\n1 error(s), {warnings} warning(s)");
+        return ExitCode::FAILURE;
+    }
+
+    // Build the IMAP accounts too, with stand-in secret values: this checks the listener
+    // address, upstream security and mail filter without reading the real credentials,
+    // which `config check` never resolves.
+    if let Some(imap) = &cfg.listeners.imap
+        && let Err(e) = marshal_imap::ImapServer::build(imap, |_| Some("x".repeat(32)))
+    {
+        eprintln!("error: {e}");
         eprintln!("\n1 error(s), {warnings} warning(s)");
         return ExitCode::FAILURE;
     }

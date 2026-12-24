@@ -179,6 +179,25 @@ threshold. They are not model-generated explanations. A low-confidence result re
 `judge.pass_reason` in evidence and proceeds to the next layer; see
 [Decision APIs](configuration/decision-apis.md#use-a-decision-model-as-the-judge).
 
+### Mail access
+
+The [IMAP listener](configuration/mail.md) logs under two targets. No message content, subject
+or address appears in any of them; `content_id` is the SHA-256 of the message, which
+identifies it without revealing it.
+
+| target | message | fields | when |
+|---|---|---|---|
+| `marshal::mail::access` | `imap login` | `peer`, `account` | an agent logged in |
+| `marshal::mail::access` | `imap login refused` | `peer`, `user` | **at `warn`** — a wrong account name or token |
+| `marshal::mail::access` | `withheld message requested` | `accessor`, `content_id`, `reasons` | **at `warn`** — every time an agent is served a placeholder. The placeholder tells the agent this is logged |
+| `marshal::mail::access` | `draft refused` | `accessor`, `content_id`, `reasons` | **at `warn`** — draft moderation refused an `APPEND` |
+| `marshal::mail` | `mail decision` | `content_id`, `outcome`, `reasons` | a message was classified; cached decisions are not logged again |
+| `marshal::mail` | `mail withheld: classification failed` | `content_id`, `error` | **at `warn`** — the decision service failed; the message is withheld |
+| `marshal::mail` | `draft decision` | `content_id`, `accepted`, `reasons` | a draft was checked |
+| `marshal::imap` | `mail server login failed` | `account`, `error` | **at `warn`** — marshal could not log in to the mailbox |
+
+The agent's token and the mailbox password are taught to the redactor at startup.
+
 ## Metrics
 
 `GET /v1/metrics` on the [management listener](operations.md) exposes Prometheus counters:

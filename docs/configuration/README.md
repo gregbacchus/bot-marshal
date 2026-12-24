@@ -17,6 +17,7 @@ errors report the file and, when available, the line and column without echoing 
 * [OAuth2 credentials](oauth2.md) — grants, private-key auth, and an agent-driven flow marshal captures in band.
 * [Secret injection examples](secret-injection-examples.md) — worked configs for OpenAI, Anthropic, OpenRouter, Claude Code, Codex, GitHub, and others.
 * [Identity](identity.md) — which agent is connecting, and `marshal run`.
+* [Mailbox access](mail.md) — the filtering IMAP listener: read-only mail for agents, with restricted messages withheld.
 
 Judge providers use `dialect: openai`, `anthropic`, or `system_one`. There is no `type`
 field. When migrating older chat configs, rename `provider.type` to `provider.dialect`.

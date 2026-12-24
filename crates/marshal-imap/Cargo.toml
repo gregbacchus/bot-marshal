@@ -1,0 +1,30 @@
+[package]
+name = "marshal-imap"
+description = "Filtering IMAP listener that gives agents moderated, read-only mailbox access"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+marshal-core.workspace = true
+marshal-config.workspace = true
+marshal-http.workspace = true
+marshal-mail.workspace = true
+futures.workspace = true
+mail-parser.workspace = true
+moka.workspace = true
+rustls.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
