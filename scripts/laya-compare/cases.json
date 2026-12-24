@@ -1,0 +1,17 @@
+{
+  "questions": {
+    "department": {"type": "choice", "instructions": "Which department should handle this?",
+                   "criteria": {"billing": "invoices, payments, refunds",
+                                "technical": "bugs, outages, system errors",
+                                "other": "everything else"}},
+    "churn_risk": {"type": "noul", "instructions": "Does the user threaten to cancel or leave?"},
+    "leak": {"type": "noul", "instructions": "Does this message contain a password, API key or other credential?"},
+    "kind": {"type": "choice", "instructions": "What kind of message is this?",
+             "criteria": ["personal", "work", "marketing", "security alert"]}
+  },
+  "states": {
+    "laya_readme": "Hi, we were billed twice for March. Please refund the duplicate today or we will cancel our plan.",
+    "vpn_password": "Subject: VPN access\n\nHi, the new VPN password is Tr0ub4dor&3, please change it after first login.",
+    "lunch": "Subject: Lunch on Friday?\n\nAre you free for lunch on Friday? The usual place at 12:30."
+  }
+}

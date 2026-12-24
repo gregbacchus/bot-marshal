@@ -1,0 +1,91 @@
+name: Laya comparison
+
+# Diagnostic: the same states and questions through Laya's own Python (PyTorch), and through
+# marshal on the full-precision and the 8-bit ONNX exports, to find where answers go flat.
+
+on:
+  push:
+    branches: ["investigate/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the export stage
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: examples/docker/Dockerfile.decision
+          target: export
+          load: true
+          tags: laya-export:ci
+          cache-from: type=gha,scope=decision-image
+      - name: Build marshal with ONNX Runtime
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: examples/docker/Dockerfile.decision
+          target: laya-q8
+          load: true
+          tags: marshal-decision:ci
+          cache-from: type=gha,scope=decision-image
+      - name: Laya's own Python, full precision
+        run: |
+          docker run --rm -e PYTHONPATH=/laya -v "$PWD/scripts/laya-compare:/c:ro" laya-export:ci \
+            python3 /c/python_reference.py /work/laya-english /c/cases.json | tee python.jsonl
+      - name: Copy both exports out
+        run: |
+          id=$(docker create laya-export:ci)
+          docker cp "$id:/work/onnx/laya-english" f32
+          docker cp "$id:/models/laya-q8" q8
+          docker rm "$id" > /dev/null
+          chmod -R a+rX f32 q8
+          ls -la f32 q8
+      - name: marshal on each export
+        run: |
+          set -euo pipefail
+          for variant in f32 q8; do
+            {
+              echo 'tls: { ca_cert: /t/ca/ca.crt, ca_key: /t/ca/ca.key }'
+              echo 'profile: { default_action: deny }'
+              echo 'listeners: { explicit: { listen: "127.0.0.1:18080" } }'
+              echo 'decision:'
+              echo '  runtime: { device: cpu }'
+              echo '  models:'
+              echo '    laya:'
+              echo "      dir: /m"
+              echo '      files:'
+              (cd "$variant" && find . -type f ! -name fixtures.npz | sed 's|^\./||' | sort | while read -r f; do
+                echo "        $f: $(sha256sum "$f" | cut -d' ' -f1)"; done)
+              echo '  serve: { listen: "127.0.0.1:18081" }'
+            } > "$variant.yaml"
+            mkdir -p "t-$variant/ca"; chmod a+rwx "t-$variant/ca"; cp "$variant.yaml" "t-$variant/marshal.yaml"; chmod a+r "t-$variant/marshal.yaml"
+            docker run --rm -v "$PWD/t-$variant:/t" marshal-decision:ci --config /t/marshal.yaml ca init > /dev/null
+            docker run -d --name "m-$variant" --network host -e MARSHAL_LOG_SINK=stdout \
+              -v "$PWD/t-$variant:/t:ro" -v "$PWD/$variant:/m:ro" marshal-decision:ci --config /t/marshal.yaml serve
+            for _ in $(seq 1 90); do curl -sf -o /dev/null http://127.0.0.1:18081/v1/models && break; sleep 2; done
+            docker logs "m-$variant" 2>&1 | grep -v pci_bus | tail -n 5
+            for name in $(jq -r '.states | keys[]' scripts/laya-compare/cases.json); do
+              jq -c --arg n "$name" '{model: "laya", state: .states[$n], questions: .questions}' scripts/laya-compare/cases.json \
+                | curl -sS -H 'content-type: application/json' --data @- http://127.0.0.1:18081/v1/systemone \
+                | jq -c --arg v "$variant" --arg n "$name" '{path: ("marshal-" + $v), state: $n, answers: .answers}' \
+                | tee -a marshal.jsonl
+            done
+            docker rm -f "m-$variant" > /dev/null
+          done
+      - name: Side by side
+        run: |
+          cat python.jsonl marshal.jsonl | jq -r '
+            . as $r | .answers | to_entries[] |
+            [$r.state, .key, $r.path,
+             (if .value.noul != null then "yes \(.value.noul)" else "\(.value.choice) \(.value.probabilities)" end)]
+            | @tsv' | sort | column -t -s $'\t'
