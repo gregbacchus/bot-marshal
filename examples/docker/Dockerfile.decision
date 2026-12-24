@@ -117,7 +117,8 @@ RUN python3 -I /fetch_checkpoint.py "${LAYA_REPO}" "${LAYA_REVISION}" /work/laya
 # Export, checking the ONNX graph against PyTorch across shapes (--verify), then quantize.
 RUN python3 /laya/laya-rust/tools/export_onnx.py /work/laya-english --out /work/onnx --verify
 COPY scripts/quantize-decision-model.py /quantize.py
-RUN python3 -I /quantize.py /work/onnx/laya-english /models/laya-q8 > /models/files.txt \
+RUN mkdir -p /models \
+ && python3 -I /quantize.py /work/onnx/laya-english /models/laya-q8 > /models/files.txt \
  && { echo "# decision.models entry for the model in this image."; \
       echo "laya-q8:"; \
       echo "  dir: /opt/bot-marshal/models/laya-q8"; \
