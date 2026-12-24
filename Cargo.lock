@@ -1731,7 +1731,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-audit"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "async-trait",
  "marshal-core",
@@ -1745,7 +1745,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-cli"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1779,7 +1779,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-config"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "globset",
  "http",
@@ -1795,7 +1795,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-core"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1808,7 +1808,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-decide"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1832,7 +1832,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-dns"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "async-trait",
  "hickory-resolver",
@@ -1847,7 +1847,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-http"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "bytes",
  "http",
@@ -1867,7 +1867,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-imap"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "async-trait",
  "futures",
@@ -1887,7 +1887,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-judge"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1911,7 +1911,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-launch"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "marshal-config",
  "marshal-core",
@@ -1923,7 +1923,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-llm"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1939,7 +1939,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-mail"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "async-trait",
  "mail-parser",
@@ -1959,7 +1959,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-policy"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1979,7 +1979,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-proxy"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -2016,7 +2016,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-secrets"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "async-trait",
  "brotli-decompressor",
@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "marshal-tls"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "marshal-core",
  "moka",

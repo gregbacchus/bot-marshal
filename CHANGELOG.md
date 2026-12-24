@@ -2,6 +2,13 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.14.1](https://github.com/gregbacchus/bot-marshal/compare/47846b8f24b6acb6f333805ece2456e1ea8675c9..v0.14.1) - 2026-12-24
+#### Bug Fixes
+- (**decide**) quantize Laya's weights to 7 bits so x86 CPUs without VNNI answer correctly - ([47846b8](https://github.com/gregbacchus/bot-marshal/commit/47846b8f24b6acb6f333805ece2456e1ea8675c9)) - Claude, Claude Opus 5.5
+- (**release**) build Apple Silicon on macos-15 - ([9deb89a](https://github.com/gregbacchus/bot-marshal/commit/9deb89a042e0151f7e82011da8934b86574c8323)) - Claude, Claude Opus 5.5
+
+- - -
+
 ## [v0.14.0](https://github.com/gregbacchus/bot-marshal/compare/cf39905aadb129ca45634b0186c0a3d6a2696c33..v0.14.0) - 2026-12-24
 #### Features
 - (**decide**) run the System One model in-process, and serve it - ([cf39905](https://github.com/gregbacchus/bot-marshal/commit/cf39905aadb129ca45634b0186c0a3d6a2696c33)) - Claude, Claude Opus 5.5
