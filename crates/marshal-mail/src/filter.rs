@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use marshal_config::mail::{MailAction, MailClassifierConfig, MailFilterConfig, MailRedaction};
+use marshal_config::mail::{
+    MailAction, MailCategory, MailClassifierConfig, MailFilterConfig, MailRedaction,
+    MailWriteChecks,
+};
 use sha2::{Digest, Sha256};
 
 use crate::classify::{ClassifyError, MailClassifier, SystemOneMailClassifier};
@@ -78,9 +81,9 @@ pub struct Notice {
     pub subject: Option<String>,
 }
 
-/// Whether an agent-written draft may be stored.
+/// Whether a message an agent wants to store may be stored.
 #[derive(Debug, Clone)]
-pub struct DraftVerdict {
+pub struct WriteVerdict {
     pub accepted: bool,
     pub reasons: Vec<Reason>,
     pub content_id: String,
@@ -88,12 +91,12 @@ pub struct DraftVerdict {
     pub failed: Vec<String>,
 }
 
-impl DraftVerdict {
-    /// The text of the refusal. Names what failed, never the draft's content.
+impl WriteVerdict {
+    /// The text of the refusal. Names what failed, never the message's content.
     pub fn refusal(&self) -> String {
         format!(
-            "bot-marshal refused this draft because it appears to contain {}. Remove that and \
-             try again; this attempt has been logged",
+            "bot-marshal refused this message because it has {}. Remove that and try again; \
+             this attempt has been logged",
             self.failed.join(", ")
         )
     }
@@ -192,26 +195,7 @@ impl MailFilter {
                 reason: "a classifier needs at least one category".into(),
             });
         }
-        let mut seen = std::collections::BTreeSet::new();
-        for (index, category) in config.categories.iter().enumerate() {
-            let invalid = |reason: &str| BuildError::Category { index, reason: reason.into() };
-            // The System One question-name rule: up to 100 ASCII letters, digits, `_`, `.`, `-`.
-            if category.name.is_empty()
-                || category.name.len() > 100
-                || !category.name.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
-            {
-                return Err(invalid("name must be 1-100 of A-Z a-z 0-9 _ . -"));
-            }
-            if !seen.insert(category.name.as_str()) {
-                return Err(invalid("duplicate name"));
-            }
-            if category.question.trim().is_empty() {
-                return Err(invalid("question must not be empty"));
-            }
-            if let Some(t) = category.threshold {
-                check_threshold(t).map_err(|r| invalid(&r))?;
-            }
-        }
+        validate_categories(&config.categories)?;
         let rules = CompiledRules::new(&config.rules)?;
         let cache = moka::future::Cache::new(config.cache_entries);
         Ok(Self { config, rules, classifier, default_threshold, cache })
@@ -372,68 +356,74 @@ impl MailFilter {
         (verdict, !err.is_transient())
     }
 
-    /// Check a draft the agent wants to store. Not cached: drafts are rewritten often and
-    /// each version is new content.
-    pub async fn moderate_draft(&self, raw: &[u8]) -> DraftVerdict {
+    /// Check a message the agent wants to store, against the checks configured for where
+    /// it is going. Not cached: each version of a draft is new content.
+    pub async fn moderate_write(&self, raw: &[u8], checks: &MailWriteChecks) -> WriteVerdict {
         let content_id = hex(&Sha256::digest(raw));
-        let drafts = &self.config.drafts;
         let mut verdict =
-            DraftVerdict { accepted: false, reasons: Vec::new(), content_id, failed: Vec::new() };
-        let refuse = |verdict: &mut DraftVerdict, check: &'static str, label: &str| {
+            WriteVerdict { accepted: false, reasons: Vec::new(), content_id, failed: Vec::new() };
+        let refuse = |verdict: &mut WriteVerdict, check: &'static str, label: String| {
             verdict.reasons.push(Reason::Refused { check });
-            verdict.failed.push(label.to_owned());
+            verdict.failed.push(label);
         };
-        if !drafts.enabled {
-            refuse(&mut verdict, "drafts_disabled", "a draft, and drafts are turned off");
-        } else if raw.len() > drafts.max_bytes {
-            refuse(&mut verdict, "too_large", "more than the allowed draft size");
+        if raw.len() > checks.max_bytes {
+            refuse(&mut verdict, "too_large", format!("more than {} bytes", checks.max_bytes));
         } else if let Some(view) = MailView::parse(raw) {
-            if !drafts.allow_attachments && !view.attachments.is_empty() {
-                refuse(&mut verdict, "attachments", "attachments");
+            if !checks.allow_attachments && !view.attachments.is_empty() {
+                refuse(&mut verdict, "attachments", "attachments".into());
             }
             // Links are not checked: an agent cannot see the tokens redaction hides, and
-            // legitimate drafts are full of links.
-            let checks = MailRedaction { links: false, ..MailRedaction::default() };
+            // legitimate messages are full of links.
+            let patterns = MailRedaction {
+                codes: checks.codes,
+                card_numbers: checks.card_numbers,
+                links: false,
+                ..MailRedaction::default()
+            };
             let text = format!("{}\n{}", view.subject, view.text);
-            let (_, found) = redact_text(&text, &checks);
+            let (_, found) = redact_text(&text, &patterns);
             if found.cards > 0 {
-                refuse(&mut verdict, "card_number", "a payment card number");
+                refuse(&mut verdict, "card_number", "a payment card number".into());
             }
             if found.codes > 0 {
-                refuse(&mut verdict, "code", "a code or PIN");
+                refuse(&mut verdict, "code", "a code or PIN".into());
             }
-            if let Some(classifier) = &self.classifier {
-                match classifier.score(&view, &drafts.categories).await {
-                    Ok(scores) => {
-                        for category in &drafts.categories {
-                            match scores.get(&category.name) {
-                                Some(p)
-                                    if *p
-                                        < category.threshold.unwrap_or(self.default_threshold) => {}
-                                Some(p) => {
-                                    verdict.reasons.push(Reason::Category {
-                                        name: category.name.clone(),
-                                        probability: *p,
-                                        action: MailAction::Block,
-                                    });
-                                    verdict.failed.push(category.label());
+            if !checks.categories.is_empty() {
+                let unchecked = "content that could not be checked";
+                match &self.classifier {
+                    None => refuse(&mut verdict, "no_classifier", unchecked.into()),
+                    Some(classifier) => match classifier.score(&view, &checks.categories).await {
+                        Ok(scores) => {
+                            for category in &checks.categories {
+                                let threshold =
+                                    category.threshold.unwrap_or(self.default_threshold);
+                                match scores.get(&category.name) {
+                                    Some(p) if *p < threshold => {}
+                                    Some(p) => {
+                                        verdict.reasons.push(Reason::Category {
+                                            name: category.name.clone(),
+                                            probability: *p,
+                                            action: MailAction::Block,
+                                        });
+                                        verdict.failed.push(category.label());
+                                    }
+                                    None => refuse(
+                                        &mut verdict,
+                                        "classifier_invalid_answer",
+                                        unchecked.into(),
+                                    ),
                                 }
-                                None => refuse(
-                                    &mut verdict,
-                                    "classifier_invalid_answer",
-                                    "content that could not be checked",
-                                ),
                             }
                         }
-                    }
-                    Err(err) => {
-                        verdict.reasons.push(Reason::Unclassified { kind: err.kind() });
-                        verdict.failed.push("content that could not be checked".into());
-                    }
+                        Err(err) => {
+                            verdict.reasons.push(Reason::Unclassified { kind: err.kind() });
+                            verdict.failed.push(unchecked.into());
+                        }
+                    },
                 }
             }
         } else {
-            refuse(&mut verdict, "unparseable", "something that is not a valid message");
+            refuse(&mut verdict, "unparseable", "no valid message structure".into());
         }
         verdict.failed.dedup();
         verdict.accepted = verdict.reasons.is_empty();
@@ -442,7 +432,7 @@ impl MailFilter {
             content_id = %verdict.content_id,
             accepted = verdict.accepted,
             reasons = ?verdict.reasons,
-            "draft decision"
+            "write decision"
         );
         verdict
     }
@@ -491,6 +481,32 @@ impl MailFilter {
             },
         }
     }
+}
+
+/// Names, questions and thresholds of a category list, as the System One format requires.
+/// Public so write checks configured elsewhere are held to the same rules.
+pub fn validate_categories(categories: &[MailCategory]) -> Result<(), BuildError> {
+    let mut seen = std::collections::BTreeSet::new();
+    for (index, category) in categories.iter().enumerate() {
+        let invalid = |reason: &str| BuildError::Category { index, reason: reason.into() };
+        // The System One question-name rule: up to 100 ASCII letters, digits, `_`, `.`, `-`.
+        if category.name.is_empty()
+            || category.name.len() > 100
+            || !category.name.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+        {
+            return Err(invalid("name must be 1-100 of A-Z a-z 0-9 _ . -"));
+        }
+        if !seen.insert(category.name.as_str()) {
+            return Err(invalid("duplicate name"));
+        }
+        if category.question.trim().is_empty() {
+            return Err(invalid("question must not be empty"));
+        }
+        if let Some(t) = category.threshold {
+            check_threshold(t).map_err(|r| invalid(&r))?;
+        }
+    }
+    Ok(())
 }
 
 fn check_threshold(t: f64) -> Result<(), String> {

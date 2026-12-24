@@ -335,15 +335,21 @@ async fn a_classifier_failure_hides_the_subject_and_says_why() {
 const DRAFT: &[u8] =
     b"From: me@example.com\r\nTo: friend@example.com\r\nSubject: Lunch\r\n\r\nFriday at noon?\r\n";
 
+fn checks(yaml: &str) -> marshal_config::mail::MailWriteChecks {
+    marshal_config::from_yaml(yaml).expect("checks parse")
+}
+
+const DRAFT_CHECKS: &str = "categories:\n  - { name: risky_request, label: a request for money, question: 'Does this ask the recipient to send money?' }\n";
+
 #[tokio::test]
-async fn a_harmless_draft_is_accepted() {
+async fn a_harmless_message_is_accepted() {
     let filter = MailFilter::with_classifier(config(""), Scripted::by(|_, _| 0.01)).unwrap();
-    let verdict = filter.moderate_draft(DRAFT).await;
+    let verdict = filter.moderate_write(DRAFT, &checks(DRAFT_CHECKS)).await;
     assert!(verdict.accepted, "{:?}", verdict.reasons);
 }
 
 #[tokio::test]
-async fn drafts_with_codes_cards_or_flagged_content_are_refused_with_a_reason() {
+async fn writes_with_codes_cards_or_flagged_content_are_refused_with_a_reason() {
     let filter =
         MailFilter::with_classifier(
             config(""),
@@ -358,7 +364,7 @@ async fn drafts_with_codes_cards_or_flagged_content_are_refused_with_a_reason() 
         (b"Subject: x\r\n\r\nPlease wire $5000 today\r\n", "a request for money"),
     ];
     for (raw, expect) in cases {
-        let verdict = filter.moderate_draft(raw).await;
+        let verdict = filter.moderate_write(raw, &checks(DRAFT_CHECKS)).await;
         assert!(!verdict.accepted);
         let refusal = verdict.refusal();
         assert!(refusal.contains(expect), "{refusal}");
@@ -367,31 +373,53 @@ async fn drafts_with_codes_cards_or_flagged_content_are_refused_with_a_reason() 
 }
 
 #[tokio::test]
-async fn drafts_fail_closed_and_respect_limits() {
+async fn each_location_runs_only_its_own_checks() {
+    let filter = MailFilter::with_classifier(config(""), Scripted::by(|_, _| 0.9)).unwrap();
+    let code = b"Subject: x\r\n\r\nThe code is 482913\r\n";
+    // No categories and code checks off: nothing to refuse.
+    let lenient = checks("categories: []\ncodes: false\n");
+    assert!(filter.moderate_write(code, &lenient).await.accepted);
+    // The same message where categories apply.
+    assert!(!filter.moderate_write(code, &checks(DRAFT_CHECKS)).await.accepted);
+}
+
+#[tokio::test]
+async fn writes_fail_closed_and_respect_limits() {
     let failing = MailFilter::with_classifier(
         config(""),
         Scripted::failing(|| ClassifyError::Timeout(std::time::Duration::from_secs(1))),
     )
     .unwrap();
-    assert!(!failing.moderate_draft(DRAFT).await.accepted);
+    assert!(!failing.moderate_write(DRAFT, &checks(DRAFT_CHECKS)).await.accepted);
 
-    let small = MailFilter::with_classifier(
-        config("drafts: { max_bytes: 10 }\n"),
-        Scripted::by(|_, _| 0.0),
-    )
-    .unwrap();
-    assert!(!small.moderate_draft(DRAFT).await.accepted);
-
-    let off = MailFilter::with_classifier(
-        config("drafts: { enabled: false }\n"),
-        Scripted::by(|_, _| 0.0),
-    )
-    .unwrap();
-    assert!(!off.moderate_draft(DRAFT).await.accepted);
+    let filter = MailFilter::with_classifier(config(""), Scripted::by(|_, _| 0.0)).unwrap();
+    let small = checks("categories: []\nmax_bytes: 10\n");
+    assert!(!filter.moderate_write(DRAFT, &small).await.accepted);
 
     let with_attachment = b"Subject: x\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n\
 --b\r\nContent-Type: text/plain\r\n\r\nsee file\r\n--b\r\nContent-Type: application/pdf; name=a.pdf\r\n\
 Content-Disposition: attachment; filename=a.pdf\r\n\r\nJVBERi0=\r\n--b--\r\n";
-    let filter = MailFilter::with_classifier(config(""), Scripted::by(|_, _| 0.0)).unwrap();
-    assert!(!filter.moderate_draft(with_attachment).await.accepted);
+    assert!(!filter.moderate_write(with_attachment, &checks("categories: []\n")).await.accepted);
+    assert!(
+        filter
+            .moderate_write(with_attachment, &checks("categories: []\nallow_attachments: true\n"))
+            .await
+            .accepted
+    );
+
+    // Categories with no model to ask cannot pass.
+    let rules_only = MailFilter::new(
+        marshal_config::from_yaml(
+            "classifier: { dialect: rules_only, i_understand_unmatched_mail_is_allowed: true }",
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(!rules_only.moderate_write(DRAFT, &checks(DRAFT_CHECKS)).await.accepted);
+
+    assert!(
+        marshal_config::from_yaml::<marshal_config::mail::MailWriteChecks>("max_bytes: 10\n")
+            .is_err(),
+        "categories must be named"
+    );
 }

@@ -33,5 +33,7 @@ pub mod rules;
 pub mod synth;
 
 pub use classify::{ClassifyError, MailClassifier, SystemOneMailClassifier};
-pub use filter::{BuildError, DraftVerdict, MailFilter, Notice, Outcome, Reason, Verdict};
+pub use filter::{
+    BuildError, MailFilter, Notice, Outcome, Reason, Verdict, WriteVerdict, validate_categories,
+};
 pub use message::{AttachmentInfo, MailView};

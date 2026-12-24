@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use marshal_config::mail::{ImapListener, MailSecurity};
+use marshal_config::mail::{ImapListener, MailClassifierConfig, MailSecurity};
 use marshal_mail::MailFilter;
 use tokio::net::TcpListener;
 
@@ -16,7 +16,7 @@ pub enum BuildError {
     #[error("listeners.imap.listen: {0}")]
     Listen(String),
     #[error("listeners.imap.accounts.{account}.{field}: {reason}")]
-    Account { account: String, field: &'static str, reason: String },
+    Account { account: String, field: String, reason: String },
     #[error("listeners.imap.accounts.{account}.filter: {source}")]
     Filter {
         account: String,
@@ -46,9 +46,9 @@ impl ImapServer {
             return Err(BuildError::Listen("at least one account is required".into()));
         }
         for (name, account) in &config.accounts {
-            let invalid = |field: &'static str, reason: String| BuildError::Account {
+            let invalid = |field: &str, reason: String| BuildError::Account {
                 account: name.clone(),
-                field,
+                field: field.to_owned(),
                 reason,
             };
             let token =
@@ -82,6 +82,31 @@ impl ImapServer {
             }
             let filter = MailFilter::new(account.filter.clone())
                 .map_err(|source| BuildError::Filter { account: name.clone(), source })?;
+            let has_classifier =
+                matches!(account.filter.classifier, MailClassifierConfig::SystemOne { .. });
+            let mut mailboxes = std::collections::BTreeSet::new();
+            for (index, write) in account.writes.iter().enumerate() {
+                let field = |rest: &str| format!("writes[{index}]{rest}");
+                if write.mailbox.is_empty() || !mailboxes.insert(write.mailbox.as_str()) {
+                    return Err(invalid(&field(".mailbox"), "must be set and listed once".into()));
+                }
+                for flag in &write.flags {
+                    if !valid_flag(flag) {
+                        return Err(invalid(
+                            &field(".flags"),
+                            format!("{flag} is not a settable flag"),
+                        ));
+                    }
+                }
+                marshal_mail::validate_categories(&write.checks.categories)
+                    .map_err(|e| invalid(&field(".checks"), e.to_string()))?;
+                if !write.checks.categories.is_empty() && !has_classifier {
+                    return Err(invalid(
+                        &field(".checks.categories"),
+                        "categories need a system_one classifier in filter.classifier".into(),
+                    ));
+                }
+            }
             secrets.push((format!("imap:{name}:token"), token.clone()));
             secrets.push((format!("imap:{name}:password"), password.clone()));
             accounts.insert(
@@ -96,7 +121,7 @@ impl ImapServer {
                         username: account.upstream.username.clone(),
                         password,
                     },
-                    drafts_mailbox: account.drafts_mailbox.clone(),
+                    writes: account.writes.clone(),
                     filter: Arc::new(filter),
                     concurrency: account.classify_concurrency,
                     max_search_results: account.max_search_results,
@@ -144,4 +169,17 @@ fn check_listen(listen: &str) -> Result<SocketAddr, BuildError> {
 fn is_loopback(host: &str) -> bool {
     host.eq_ignore_ascii_case("localhost")
         || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// A system flag that can be set on a stored message, or a keyword.
+fn valid_flag(flag: &str) -> bool {
+    match flag.strip_prefix('\\') {
+        Some(system) => ["Seen", "Answered", "Flagged", "Deleted", "Draft"]
+            .iter()
+            .any(|f| f.eq_ignore_ascii_case(system)),
+        None => {
+            !flag.is_empty()
+                && flag.chars().all(|c| c.is_ascii_alphanumeric() || "$_.-".contains(c))
+        }
+    }
 }

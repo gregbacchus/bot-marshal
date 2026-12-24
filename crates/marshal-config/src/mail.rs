@@ -25,8 +25,6 @@ pub struct MailFilterConfig {
     pub redaction: MailRedaction,
     #[serde(default)]
     pub placeholder: MailPlaceholder,
-    #[serde(default)]
-    pub drafts: MailDrafts,
     /// Decisions cached by message content, so re-reading a message costs nothing.
     #[serde(default = "default_cache_entries")]
     pub cache_entries: u64,
@@ -162,33 +160,41 @@ impl Default for MailPlaceholder {
     }
 }
 
-/// What an agent may write. Drafts are the only write; anything else is refused by the
-/// listener. A draft is checked before it is stored and refused, never silently altered, so
-/// the agent knows what it wrote is not what was saved.
+/// One mailbox an agent may write to with `APPEND`, and the checks a message must pass
+/// before it is stored there. Nothing is writable unless it is listed, and each location
+/// names its own checks: what is safe to save as a draft is not necessarily what is safe to
+/// file somewhere else.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct MailDrafts {
-    #[serde(default = "yes")]
-    pub enabled: bool,
-    /// Each is a yes/no question about the draft; "yes" at or above the threshold refuses
-    /// it. Every category's action is ignored here: a draft is accepted or refused.
-    #[serde(default = "default_draft_categories")]
+pub struct MailWriteTarget {
+    /// The mailbox name exactly as the server lists it.
+    pub mailbox: String,
+    /// Flags every stored message gets, such as `\Draft`. The agent's own flags and date
+    /// are ignored.
+    #[serde(default)]
+    pub flags: Vec<String>,
+    pub checks: MailWriteChecks,
+}
+
+/// A message failing any check is refused — never altered — so the agent knows what it
+/// wrote is not what was stored.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MailWriteChecks {
+    /// Yes/no questions about the message; "yes" at or above the threshold refuses it. No
+    /// default: name the questions this location needs, or `[]` for none. A category's
+    /// `action` does not apply here.
     pub categories: Vec<MailCategory>,
-    #[serde(default = "default_draft_max_bytes")]
+    #[serde(default = "default_write_max_bytes")]
     pub max_bytes: usize,
     #[serde(default)]
     pub allow_attachments: bool,
-}
-
-impl Default for MailDrafts {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            categories: default_draft_categories(),
-            max_bytes: default_draft_max_bytes(),
-            allow_attachments: false,
-        }
-    }
+    /// Refuse text containing something shaped like a sign-in code.
+    #[serde(default = "yes")]
+    pub codes: bool,
+    /// Refuse text containing a payment card number.
+    #[serde(default = "yes")]
+    pub card_numbers: bool,
 }
 
 fn yes() -> bool {
@@ -209,7 +215,7 @@ fn default_max_chunks() -> usize {
 fn default_cache_entries() -> u64 {
     10_000
 }
-fn default_draft_max_bytes() -> usize {
+fn default_write_max_bytes() -> usize {
     256 * 1024
 }
 
@@ -255,30 +261,6 @@ pub fn default_categories() -> Vec<MailCategory> {
     ]
 }
 
-/// The draft checks used when the config names none.
-pub fn default_draft_categories() -> Vec<MailCategory> {
-    vec![
-        category(
-            "secrets",
-            "passwords, codes or keys",
-            "Does this draft contain a password, a sign-in, verification or recovery code, an \
-             API key, a private key, or another credential?",
-        ),
-        category(
-            "identity_or_financial",
-            "identity or financial details",
-            "Does this draft contain identity numbers (passport, driver licence, national ID, \
-             tax or social security number) or full bank account or payment card details?",
-        ),
-        category(
-            "risky_request",
-            "a request for money, payment changes or account access",
-            "Does this draft ask the recipient to send money, change payment or bank details, \
-             share a password or code, or grant access to an account?",
-        ),
-    ]
-}
-
 /// `listeners.imap`: the IMAP port agents use to read mail through marshal.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -297,9 +279,10 @@ pub struct MailAccount {
     /// opens this account through marshal only; it is not the mailbox password.
     pub login_token_env: String,
     pub upstream: MailUpstream,
-    /// The one mailbox an agent may write to, with `APPEND`, after moderation.
-    #[serde(default = "default_drafts_mailbox")]
-    pub drafts_mailbox: String,
+    /// The mailboxes an agent may write to, each with its own checks. Empty, the default,
+    /// means the account is entirely read-only.
+    #[serde(default)]
+    pub writes: Vec<MailWriteTarget>,
     pub filter: MailFilterConfig,
     /// Messages classified at once when a fetch needs several.
     #[serde(default = "default_classify_concurrency")]
@@ -334,9 +317,6 @@ pub enum MailSecurity {
     Plain,
 }
 
-fn default_drafts_mailbox() -> String {
-    "Drafts".into()
-}
 fn default_classify_concurrency() -> usize {
     4
 }

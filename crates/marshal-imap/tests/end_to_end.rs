@@ -275,7 +275,10 @@ async fn setup() -> (SocketAddr, Arc<Mutex<Mailbox>>) {
             username: "me@example.com".into(),
             password: "app-password".into(),
         },
-        drafts_mailbox: "Drafts".into(),
+        writes: vec![marshal_config::from_yaml(
+            "mailbox: Drafts\nflags: ['\\Draft', '\\Seen']\nchecks:\n  categories:\n    - { name: risky_request, label: a request for money, question: 'Does this ask for money?' }\n",
+        )
+        .unwrap()],
         filter: Arc::new(filter),
         concurrency: 2,
         max_search_results: 100,
@@ -402,7 +405,7 @@ async fn content_searches_cannot_confirm_withheld_or_redacted_text() {
 }
 
 #[tokio::test]
-async fn drafts_are_moderated_and_go_only_to_the_drafts_mailbox() {
+async fn writes_are_moderated_and_go_only_to_configured_mailboxes() {
     let (mut agent, state) = logged_in().await;
     let draft = b"Subject: Lunch\r\n\r\nFriday at noon?\r\n";
     let append = |mailbox: &str, body: &[u8]| {
@@ -415,7 +418,7 @@ async fn drafts_are_moderated_and_go_only_to_the_drafts_mailbox() {
     assert_eq!(state.lock().unwrap().drafts, vec![draft.to_vec()]);
 
     let (done, _) = agent.run(&append("INBOX", draft)).await;
-    assert!(done.contains("NO [CANNOT]"), "{done}");
+    assert!(done.contains("NO [CANNOT]") && done.contains("\"Drafts\""), "{done}");
     let (done, _) =
         agent.run(&append("Drafts", b"Subject: x\r\n\r\nYour code is 551204\r\n")).await;
     assert!(
@@ -473,6 +476,13 @@ fn config_refuses_unsafe_listeners() {
     let plain: marshal_config::mail::ImapListener =
         marshal_config::from_yaml(&yaml("127.0.0.1:1143", "plain")).unwrap();
     assert!(ImapServer::build(&plain, env).unwrap_err().to_string().contains("upstream.security"));
+    let bad_flag = format!(
+        "{}    writes: [{{ mailbox: Drafts, flags: ['\\Recent'], checks: {{ categories: [] }} }}]\n",
+        yaml("127.0.0.1:1143", "tls")
+    );
+    let bad_flag: marshal_config::mail::ImapListener =
+        marshal_config::from_yaml(&bad_flag).unwrap();
+    assert!(ImapServer::build(&bad_flag, env).unwrap_err().to_string().contains("writes[0].flags"));
     let short = |name: &str| if name == "T" { Some("short".into()) } else { Some("pw".into()) };
     assert!(ImapServer::build(&ok, short).unwrap_err().to_string().contains("login_token_env"));
     let _ = BTreeMap::<(), ()>::new();

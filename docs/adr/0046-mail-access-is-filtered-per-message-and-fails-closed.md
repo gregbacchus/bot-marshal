@@ -50,11 +50,12 @@ probabilities are not calibrated for this task.
    matched: it is cheap insurance against a model miss.
 7. **Decisions are cached by content hash,** which IMAP's immutable message content makes safe
    and which covers the same message seen under several mailboxes.
-8. **The only write is a draft, and drafts are moderated.** A draft is refused — never
-   silently altered — when it is too large, carries attachments (by default), contains a code
-   or card number, or a draft category (credentials; identity or financial details; a request
-   for money, payment changes or account access) scores at or above the threshold. The
-   refusal names what failed and never the draft's content. Failures refuse.
+8. **Writes go only where config says, and each location names its own checks.** `APPEND` is
+   accepted only for mailboxes listed under `writes`; nothing is writable by default. Each
+   location lists its own categories (there is no default set), size limit, attachment rule,
+   code and card checks, and the flags stored messages get. A message is refused — never
+   silently altered — when any check fails, and the refusal names what failed, never the
+   content. Failures refuse.
 
 The agent reaches mail only through marshal's own loopback IMAP listener, logging in with a
 marshal-issued token; marshal holds the mailbox password. The model runs behind a local
@@ -75,6 +76,10 @@ which is the use case.
 **Hide blocked mail entirely.** Leaks nothing about its existence, and requires renumbering
 message sequence numbers and filtering `EXISTS`/`EXPUNGE` for the whole session. A
 placeholder keeps the mailbox's numbering true, and tells the agent who to ask.
+
+**One set of write checks for every location.** Simpler to configure, and wrong: a draft
+the owner will review and send and a message filed straight into a shared folder carry
+different risks.
 
 **Silently redact drafts.** Lets more drafts through, and leaves the agent believing it saved
 words it did not. A refusal is honest and the agent can rewrite.
@@ -106,5 +111,5 @@ The placeholder reveals that a message exists, when it arrived, why it was withh
 cleared, its subject. `placeholder.reason` and `placeholder.subject` turn the last two off.
 Clearing a subject costs one more classifier call per withheld message.
 
-Draft moderation will refuse some legitimate drafts (a phone number written like a code).
+Write locations are verbose to configure, by design. Write moderation will refuse some legitimate drafts (a phone number written like a code).
 The refusal says what to remove.

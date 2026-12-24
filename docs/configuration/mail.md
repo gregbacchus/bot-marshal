@@ -11,7 +11,8 @@ agent one of three things per message:
 | redact | its text, with codes, tokenised links and card numbers replaced by markers and attachments reduced to a line naming each one |
 | block | a placeholder in the same slot: the reason, an instruction to ask the mailbox owner, and a note that the access was logged |
 
-The mailbox is read-only to the agent, apart from saving drafts, which are checked first.
+The mailbox is read-only to the agent, except for the mailboxes you list under `writes`, each
+with the checks a message must pass before it is stored there.
 The design is recorded in [ADR-0046](../adr/0046-mail-access-is-filtered-per-message-and-fails-closed.md).
 
 ## How a message is judged
@@ -50,7 +51,20 @@ listeners:
           host: imap.gmail.com
           username: me@gmail.com
           password_env: GMAIL_APP_PASSWORD
-        drafts_mailbox: "[Gmail]/Drafts"
+        writes:
+          - mailbox: "[Gmail]/Drafts"
+            flags: ['\Draft', '\Seen']
+            checks:
+              categories:
+                - name: secrets
+                  label: passwords, codes or keys
+                  question: "Does this message contain a password, a sign-in, verification or recovery code, an API key, or another credential?"
+                - name: identity_or_financial
+                  label: identity or financial details
+                  question: "Does this message contain identity numbers, such as a passport, driver licence or tax number, or full bank account or payment card details?"
+                - name: risky_request
+                  label: a request for money or account access
+                  question: "Does this message ask the recipient to send money, change payment or bank details, share a password or code, or grant access to an account?"
         filter:
           classifier:
             dialect: system_one
@@ -81,7 +95,7 @@ the value of `MARSHAL_IMAP_TOKEN`.
 | `upstream.security` | `tls` | `tls` (implicit TLS) or `plain`, which is accepted only for a loopback server |
 | `upstream.username` | required | |
 | `upstream.password_env` | required | variable holding the mailbox password, usually an app password |
-| `drafts_mailbox` | `Drafts` | the one mailbox the agent may `APPEND` to |
+| `writes` | `[]` | the mailboxes the agent may `APPEND` to, each with its checks; empty means fully read-only |
 | `filter` | required | see below |
 | `classify_concurrency` | `4` | messages classified at once |
 | `max_search_results` | `500` | content searches with more hits are refused with a request to narrow them |
@@ -107,11 +121,22 @@ the value of `MARSHAL_IMAP_TOKEN`.
 | `redaction.codes`, `.links`, `.card_numbers`, `.attachments` | `true` | which patterns redaction applies |
 | `placeholder.reason` | `true` | say why a message was withheld |
 | `placeholder.subject` | `true` | show the original subject when it passes the rules, the code, link and card checks, and the model on its own |
-| `drafts.enabled` | `true` | allow saving drafts |
-| `drafts.categories` | credentials, identity or financial details, requests for money or account access | questions a draft must pass |
-| `drafts.max_bytes` | `262144` | |
-| `drafts.allow_attachments` | `false` | |
 | `cache_entries` | `10000` | decisions kept, keyed by message content |
+
+`listeners.imap.accounts.<name>.writes[]`:
+
+| field | default | meaning |
+|---|---|---|
+| `mailbox` | required | the mailbox name exactly as the server lists it |
+| `flags` | `[]` | flags every stored message gets (`\Seen`, `\Answered`, `\Flagged`, `\Deleted`, `\Draft`, or keywords); the agent's own flags and date are ignored |
+| `checks.categories` | required | yes/no questions a message must pass, written like `filter.categories`; `[]` for none. Any category needs a `system_one` classifier |
+| `checks.max_bytes` | `262144` | |
+| `checks.allow_attachments` | `false` | |
+| `checks.codes` | `true` | refuse text containing something shaped like a sign-in code |
+| `checks.card_numbers` | `true` | refuse text containing a payment card number |
+
+There are no default checks: each location names its own, because what is safe to save as a
+draft is not necessarily what is safe to file elsewhere.
 
 ## What the agent can do
 
@@ -125,10 +150,11 @@ the value of `MARSHAL_IMAP_TOKEN`.
   are checked hit by hit, and hits on withheld messages, or on redacted messages whose
   text was changed, are dropped, so a search cannot confirm what was removed.
 * `IDLE`: new-mail counts and flag changes are relayed.
-* `APPEND` to the drafts mailbox only. The draft is refused, never altered, when it is too
-  large, has attachments, contains a code or card number, or a draft category triggers. The
-  refusal names what to remove and never quotes the draft. Saved drafts are flagged
-  `\Draft`.
+* `APPEND` to a mailbox listed under `writes` only, after that location's checks. A message
+  is refused, never altered, when it is too large, has attachments, contains a code or card
+  number, or one of the location's categories triggers; an unavailable or failing model
+  refuses too. The refusal names what to remove and never quotes the message. Stored
+  messages get the location's `flags`.
 
 Everything that would change the mailbox (`STORE`, `COPY`, `MOVE`, `EXPUNGE`, `CREATE`,
 `DELETE`, `RENAME`, subscriptions) is refused with `NO [CANNOT]`. The server's own

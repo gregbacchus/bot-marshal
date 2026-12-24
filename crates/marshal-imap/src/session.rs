@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt;
+use marshal_config::mail::MailWriteTarget;
 use marshal_mail::{MailFilter, Outcome, Reason, Verdict};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -32,7 +33,8 @@ pub struct Account {
     pub name: String,
     pub token: String,
     pub target: UpstreamTarget,
-    pub drafts_mailbox: String,
+    /// The mailboxes the agent may `APPEND` to, each with its own checks.
+    pub writes: Vec<MailWriteTarget>,
     pub filter: Arc<MailFilter>,
     pub concurrency: usize,
     pub max_search_results: usize,
@@ -240,15 +242,25 @@ impl Session {
         }
     }
 
+    fn writable(&self) -> String {
+        let names: Vec<String> = self
+            .account
+            .as_ref()
+            .map(|a| a.writes.iter().map(|w| format!("\"{}\"", w.mailbox)).collect())
+            .unwrap_or_default();
+        if names.is_empty() {
+            "no mailbox accepts APPEND".into()
+        } else {
+            format!("messages can be saved with APPEND to {}", names.join(", "))
+        }
+    }
+
     async fn read_only(&mut self, tag: &str) -> Result<Flow> {
-        let drafts = self.account.as_ref().map(|a| a.drafts_mailbox.clone()).unwrap_or_default();
+        let writable = self.writable();
         self.reply(
             tag,
             "NO",
-            &format!(
-                "[CANNOT] bot-marshal gives read-only access to this mailbox; drafts can be \
-                 saved with APPEND to \"{drafts}\""
-            ),
+            &format!("[CANNOT] bot-marshal gives read-only access to this mailbox; {writable}"),
         )
         .await
     }
@@ -612,38 +624,45 @@ impl Session {
 
     async fn append(&mut self, tag: &str, args: &[Token]) -> Result<Flow> {
         let account = self.account.clone().expect("authenticated");
-        let mailbox = args.first().and_then(Token::astring);
-        if mailbox.as_deref() != Some(account.drafts_mailbox.as_str()) {
+        let mailbox = args.first().and_then(Token::astring).unwrap_or_default();
+        let Some(target) = account.writes.iter().find(|w| w.mailbox == mailbox) else {
+            let writable = self.writable();
             return self
                 .reply(
                     tag,
                     "NO",
-                    &format!(
-                        "[CANNOT] bot-marshal only lets agents save drafts, to \"{}\"",
-                        account.drafts_mailbox
-                    ),
+                    &format!("[CANNOT] bot-marshal does not allow writing there; {writable}"),
                 )
                 .await;
-        }
+        };
         let Some(Token::Str(message)) = args.last().filter(|_| args.len() >= 2) else {
             return self.reply(tag, "BAD", "APPEND needs a message").await;
         };
-        let verdict = account.filter.moderate_draft(message).await;
+        let verdict = account.filter.moderate_write(message, &target.checks).await;
         if !verdict.accepted {
             tracing::warn!(
                 target: "marshal::mail::access",
                 accessor = %self.accessor(),
+                mailbox = %target.mailbox,
                 content_id = %verdict.content_id,
                 reasons = ?verdict.reasons,
-                "draft refused"
+                "write refused"
             );
             return self.reply(tag, "NO", &format!("[CANNOT] {}", verdict.refusal())).await;
         }
-        // The agent's own flags and date are not passed on: a draft is always a draft.
+        tracing::info!(
+            target: "marshal::mail::access",
+            accessor = %self.accessor(),
+            mailbox = %target.mailbox,
+            content_id = %verdict.content_id,
+            "write accepted"
+        );
+        // The agent's own flags and date are not passed on: the location decides.
+        let flags = target.flags.iter().map(|f| Token::Atom(f.clone())).collect();
         let command = [
             Token::Atom("APPEND".into()),
             args[0].clone(),
-            Token::List(vec![Token::Atom("\\Draft".into()), Token::Atom("\\Seen".into())]),
+            Token::List(flags),
             Token::Str(message.clone()),
         ];
         let done = self.upstream().run(&to_segments(&command)).await?;
