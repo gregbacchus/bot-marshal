@@ -30,6 +30,7 @@ const DESCRIPTIONS = {
   'observability': 'Logs, the audit trail, and what to watch.',
   'operations': 'The management API, hot reload, and rolling out default-deny.',
   'production': 'Service layout, systemd, and file permissions.',
+  'kubernetes': 'Images with the decision model, listeners, network policy and volume permissions in a cluster.',
   'roadmap': 'What is built, what is next, and what was deliberately dropped.',
   'configuration/index': 'The config file, and how it splits across profiles, bundles and transforms.',
   'configuration/profiles': 'The unit of policy: embedded and named profiles.',

@@ -108,12 +108,14 @@ Full documentation lives in **[docs/](docs/)**, published at
 ## Repository layout
 
 ```
-crates/          thirteen crates; marshal-core holds the traits and depends on no other
-config/          a fuller example config, with profiles/, bundles/ and transforms/
-examples/docker/ compose: two explicit-proxy clients with source-address identity
-docs/            documentation, including architecture decision records
-scripts/         checks CI runs that aren't cargo's
-site/            the published documentation site, built from docs/
+crates/              sixteen crates; marshal-core holds the traits and depends on no other
+config/              a fuller example config, with profiles/, bundles/ and transforms/
+examples/docker/     compose: two explicit-proxy clients with source-address identity, and
+                     Dockerfile.decision, the images with ONNX Runtime and the decision model
+examples/kubernetes/ marshal as a Deployment, with an agent pod and the network policy around it
+docs/                documentation, including architecture decision records
+scripts/             checks CI runs that aren't cargo's
+site/                the published documentation site, built from docs/
 ```
 
 `AGENTS.md` covers working on this codebase.

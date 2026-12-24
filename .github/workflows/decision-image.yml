@@ -1,0 +1,111 @@
+name: Decision image
+
+# Builds examples/docker/Dockerfile.decision end to end (Laya's real checkpoint, exported and
+# quantized) and asks the model in the image a question through marshal. It pushes nothing;
+# release.yml publishes the images.
+
+on:
+  pull_request:
+    paths:
+      - .dockerignore
+      - .github/workflows/decision-image.yml
+      - crates/marshal-decide/**
+      - examples/docker/Dockerfile.decision
+      - scripts/quantize-decision-model.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-ask:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image with the model
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: examples/docker/Dockerfile.decision
+          target: laya-q8
+          load: true
+          tags: marshal-decision:ci
+          cache-from: type=gha,scope=decision-image
+          cache-to: type=gha,scope=decision-image,mode=max
+      - name: Read the model's digests out of the image
+        run: |
+          id=$(docker create marshal-decision:ci)
+          docker cp "$id:/opt/bot-marshal/models/laya-q8.yaml" laya-q8.yaml
+          docker rm "$id" > /dev/null
+          cat laya-q8.yaml
+          docker image ls marshal-decision:ci
+      - name: Answer questions with the model, through marshal
+        run: |
+          set -euo pipefail
+          mkdir -p t/ca t/profiles
+          {
+            echo 'listeners:'
+            echo '  explicit:'
+            echo '    listen: "127.0.0.1:18080"'
+            echo 'tls:'
+            echo '  ca_cert: ca/ca.crt'
+            echo '  ca_key: ca/ca.key'
+            echo 'profile:'
+            echo '  default_action: deny'
+            echo '  policy:'
+            echo '    - layer: allowlist'
+            echo '      allow: { domains: ["systemone.marshal.internal"] }'
+            echo '      on_match: allow'
+            echo '      on_miss: pass'
+            echo 'decision:'
+            echo '  runtime:'
+            echo '    device: cpu'
+            echo '  models:'
+            sed 's/^/    /' laya-q8.yaml
+            echo '  serve:'
+            echo '    listen: "127.0.0.1:18081"'
+            echo '    api_key_env: DECISION_KEY'
+            echo '    proxy_hosts: [systemone.marshal.internal]'
+          } > t/marshal.yaml
+          cat t/marshal.yaml
+          docker run --rm -u "$(id -u)" -v "$PWD/t:/t" marshal-decision:ci --config /t/marshal.yaml ca init > /dev/null
+          chmod -R a+rX t
+          docker run --rm -v "$PWD/t:/t:ro" marshal-decision:ci --config /t/marshal.yaml config check
+          docker run -d --name marshal --network host -e DECISION_KEY=ci -e MARSHAL_LOG_SINK=stdout \
+            -v "$PWD/t:/t:ro" marshal-decision:ci --config /t/marshal.yaml serve
+          for _ in $(seq 1 60); do
+            curl -sf -o /dev/null -H 'authorization: Bearer ci' http://127.0.0.1:18081/v1/models && break
+            sleep 2
+          done
+          docker logs marshal 2>&1 | tail -n 20
+
+          ask() {
+            curl -sS --fail-with-body "$@" -H 'content-type: application/json' --data @- \
+              | tee /dev/stderr \
+              | jq -e '.answers.leak.type == "noul" and (.answers.leak.noul | type) == "number"
+                       and .answers.kind.type == "choice" and (.answers.kind.choice | type) == "string"' > /dev/null
+            echo
+          }
+          body() {
+            jq -n --arg state "$1" '{model: "laya-q8", state: $state, questions: {
+              leak: {type: "noul", instructions: "Does this message contain a password, API key or other credential?"},
+              kind: {type: "choice", instructions: "What kind of message is this?",
+                     criteria: ["personal", "work", "marketing", "security alert"]}}}'
+          }
+          echo "Directly:"
+          body "Subject: VPN access
+
+          Hi, the new VPN password is Tr0ub4dor&3, please change it after first login." \
+            | ask -H 'authorization: Bearer ci' http://127.0.0.1:18081/v1/systemone
+          echo "Through the proxy:"
+          body "Subject: Lunch on Friday?
+
+          Are you free for lunch on Friday? The usual place at 12:30." \
+            | ask --proxy http://127.0.0.1:18080 --cacert t/ca/ca.crt https://systemone.marshal.internal/v1/systemone
+          docker stats --no-stream marshal
+          docker logs marshal 2>&1 | tail -n 5
+          docker rm -f marshal > /dev/null

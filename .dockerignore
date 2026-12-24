@@ -1,0 +1,6 @@
+# Build output and local tooling: none of it goes into an image, and target/ alone can be
+# many gigabytes.
+target/
+site/node_modules/
+site/dist/
+**/.venv/

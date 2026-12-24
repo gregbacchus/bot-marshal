@@ -33,6 +33,7 @@ Start here if you are new; each page below stands on its own once you have.
 | Set or filter request headers | [Header transforms](configuration/transforms.md#header-transforms) |
 | Limit response bodies | [Response size limits](configuration/transforms.md#response-size-limits) |
 | Check service health or reload policy | [Management API and reload](operations.md) |
+| Run marshal and its decision model in Kubernetes | [Kubernetes](kubernetes.md) |
 | Understand streaming and buffering costs | [Streaming](concepts.md#bodies-stream-by-default) |
 
 ## Reference
@@ -62,6 +63,8 @@ Start here if you are new; each page below stands on its own once you have.
 * **[Operations](operations.md)** — the management API, hot reload, and rolling default-deny
   out with warn mode.
 * **[Production](production.md)** — running as a dedicated service user under systemd.
+* **[Kubernetes](kubernetes.md)** — images with the decision model, listeners, network policy and
+  volume permissions in a cluster.
 
 * **[Troubleshooting](troubleshooting.md)** — startup, trust, attribution, policy and OAuth failures.
 

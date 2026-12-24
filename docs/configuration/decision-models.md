@@ -23,9 +23,13 @@ default threshold, and measure it on your own mail before trusting it (see
 
 ## Getting the model
 
-Laya is published as PyTorch weights. You export it to ONNX once, with Laya's own exporter, and
-optionally make an 8-bit copy. Python is needed for this step only; marshal itself runs no
-Python. In Nushell:
+The quickest way is an image that already has it: `ghcr.io/gregbacchus/marshal:<version>-laya-q8`
+carries ONNX Runtime and the 8-bit model, and `marshal-model-laya-q8:<version>` the model alone.
+[Kubernetes](../kubernetes.md#images) lists them and shows where their digests are.
+
+Otherwise, export it yourself. Laya is published as PyTorch weights. You export it to ONNX once,
+with Laya's own exporter, and optionally make an 8-bit copy. Python is needed for this step only;
+marshal itself runs no Python. In Nushell:
 
 ```nu
 # Laya's repository at the commit marshal was built against, with its exporter's dependencies.
@@ -33,8 +37,9 @@ git clone https://github.com/NandhaKishorM/laya ~/src/laya
 git -C ~/src/laya checkout 94d7f2cbfff46b796ca8bd487179f02a952cd4dd
 python3 -m venv ~/src/laya/.venv
 let py = ($env.HOME | path join src laya .venv bin python)
-^$py -m pip install "torch>=2.9" onnx onnxscript onnxruntime transformers safetensors huggingface_hub numpy
-^$py -m pip install -e ~/src/laya
+# The toolchain Laya's own CI exports with, and CPU-only torch.
+^$py -m pip install "torch==2.14.0" --index-url https://download.pytorch.org/whl/cpu
+^$py -m pip install -r ~/src/laya/laya-rust/tools/requirements-regen.txt
 
 # The English checkpoint, from the commit Laya's authors reviewed.
 ^$py -c "from huggingface_hub import snapshot_download as d; d('convaiinnovations/laya', revision='55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851', local_dir='laya-english', allow_patterns=['rl_agent_config.json', 'model.safetensors', 'tokenizer/*', 'encoder/*'])"

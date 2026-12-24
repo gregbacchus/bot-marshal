@@ -83,10 +83,16 @@ candidate checkpoint for the same runtime.
 
 ## Consequences
 
-The operator must install an ONNX Runtime library and export the model with Python once; marshal
-cannot fetch either from a published, hash-pinned source today, because Laya's authors have not
-published an ONNX export. The docs give the steps and a script for the 8-bit copy and its
-digests.
+Outside a container, the operator must install an ONNX Runtime library and export the model with
+Python once; marshal cannot fetch either from a published, hash-pinned source today, because
+Laya's authors have not published an ONNX export. The docs give the steps and a script for the
+8-bit copy and its digests.
+
+Releases also publish images that carry both (`examples/docker/Dockerfile.decision`): marshal with
+ONNX Runtime, the same with the 8-bit Laya model, and the model alone for a Kubernetes image
+volume. The build pins each download by digest or commit and checks the export against PyTorch.
+The configuration still names the model's digests, copied from the image or the release, so a
+baked-in model is checked at startup like any other.
 
 `laya-onnx` enables `serde_json`'s `preserve_order` feature, and cargo unifies features across
 the workspace, so every crate's JSON maps now serialise in insertion order rather than sorted.

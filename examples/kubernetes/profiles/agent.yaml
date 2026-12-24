@@ -1,0 +1,7 @@
+# The agent on port 8081: the decision model and GitHub's API, nothing else.
+default_action: deny
+policy:
+  - layer: allowlist
+    allow: { domains: ["systemone.marshal.internal", "api.github.com"] }
+    on_match: allow
+    on_miss: pass
