@@ -114,7 +114,8 @@ if "model.safetensors" not in checked:
 print("checked against the commit:", ", ".join(sorted(checked)))
 PY
 RUN python3 -I /fetch_checkpoint.py "${LAYA_REPO}" "${LAYA_REVISION}" /work/laya-english
-# Export, checking the ONNX graph against PyTorch across shapes (--verify), then quantize.
+# Export, checking the ONNX graph against PyTorch across shapes (--verify), then quantize. ONNX
+# writes the weight file mode 0600; marshal runs as uid 65532, so every file is made readable.
 RUN python3 /laya/laya-rust/tools/export_onnx.py /work/laya-english --out /work/onnx --verify
 COPY scripts/quantize-decision-model.py /quantize.py
 RUN mkdir -p /models \
@@ -124,6 +125,7 @@ RUN mkdir -p /models \
       echo "  dir: /opt/bot-marshal/models/laya-q8"; \
       sed 's/^/  /' /models/files.txt; } > /models/laya-q8.yaml \
  && rm /models/files.txt \
+ && chmod -R a=rX /models \
  && cat /models/laya-q8.yaml
 
 # ---------------------------------------------------------------------------------------------
