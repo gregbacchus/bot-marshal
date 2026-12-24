@@ -49,7 +49,7 @@ jobs:
           ls -la f32 q8
       - name: marshal on each export
         run: |
-          set -euo pipefail
+          set -uo pipefail
           for variant in f32 q8; do
             {
               echo 'tls: { ca_cert: /t/ca/ca.crt, ca_key: /t/ca/ca.key }'
@@ -75,12 +75,92 @@ jobs:
               for name in $(jq -r '.states | keys[]' scripts/laya-compare/cases.json); do
                 jq -c --arg n "$name" --arg q "$qset" '{model: "laya", state: .states[$n], questions: .question_sets[$q]}' scripts/laya-compare/cases.json \
                   | curl -sS -H 'content-type: application/json' --data @- http://127.0.0.1:18081/v1/systemone \
-                  | jq -c --arg v "$variant" --arg n "$name" --arg q "$qset" '{path: ("marshal-" + $v), set: $q, state: $n, answers: .answers}' \
+                  | jq -c --arg v "$variant" --arg n "$name" --arg q "$qset" '{path: ("marshal-" + $v), set: $q, state: $n, answers: .answers, usage: .usage}' \
                   | tee -a marshal.jsonl
               done
             done
             docker rm -f "m-$variant" > /dev/null
           done
+      - name: The Decision image workflow's own requests, on the baked model
+        run: |
+          id=$(docker create marshal-decision:ci)
+          docker cp "$id:/opt/bot-marshal/models/laya-q8.yaml" laya-q8.yaml
+          docker rm "$id" > /dev/null
+          cat laya-q8.yaml
+          docker image ls marshal-decision:ci
+
+          set -uo pipefail
+          mkdir -p t/ca t/profiles
+          {
+            echo 'listeners:'
+            echo '  explicit:'
+            echo '    listen: "127.0.0.1:18080"'
+            echo 'tls:'
+            echo '  ca_cert: /t/ca/ca.crt'
+            echo '  ca_key: /t/ca/ca.key'
+            echo 'profile:'
+            echo '  default_action: deny'
+            echo '  policy:'
+            echo '    - layer: allowlist'
+            echo '      allow: { domains: ["systemone.marshal.internal"] }'
+            echo '      on_match: allow'
+            echo '      on_miss: pass'
+            echo 'decision:'
+            echo '  runtime:'
+            echo '    device: cpu'
+            echo '  models:'
+            sed 's/^/    /' laya-q8.yaml
+            echo '  serve:'
+            echo '    listen: "127.0.0.1:18081"'
+            echo '    api_key_env: DECISION_KEY'
+            echo '    proxy_hosts: [systemone.marshal.internal]'
+          } > t/marshal.yaml
+          cat t/marshal.yaml
+          # The image runs as uid 65532; let it write the CA, then read everything.
+          chmod a+rwx t/ca
+          docker run --rm -v "$PWD/t:/t" marshal-decision:ci --config /t/marshal.yaml ca init > /dev/null
+          chmod a+r t/marshal.yaml
+          docker run --rm -v "$PWD/t:/t:ro" marshal-decision:ci --config /t/marshal.yaml config check
+          docker run -d --name marshal --network host -e DECISION_KEY=ci -e MARSHAL_LOG_SINK=stdout \
+            -v "$PWD/t:/t:ro" marshal-decision:ci --config /t/marshal.yaml serve
+          for _ in $(seq 1 60); do
+            curl -sf -o /dev/null -H 'authorization: Bearer ci' http://127.0.0.1:18081/v1/models && break
+            sleep 2
+          done
+          docker logs marshal 2>&1 | tail -n 20
+
+          ask() {
+            tee -a smoke-requests.jsonl | curl -sS --fail-with-body "$@" -H 'content-type: application/json' --data @- \
+              | tee -a smoke.jsonl | tee /dev/stderr \
+              | jq -e '.answers.leak.type == "noul" and (.answers.leak.noul | type) == "number"
+                       and .answers.kind.type == "choice" and (.answers.kind.choice | type) == "string"' > /dev/null
+            echo
+          }
+          body() {
+            jq -n --arg state "$1" '{model: "laya-q8", state: $state, questions: {
+              leak: {type: "noul", instructions: "Does this message contain a password, API key or other credential?"},
+              kind: {type: "choice", instructions: "What kind of message is this?",
+                     criteria: ["personal", "work", "marketing", "security alert"]}}}'
+          }
+          echo "Directly:"
+          body "Subject: VPN access
+
+          Hi, the new VPN password is Tr0ub4dor&3, please change it after first login." \
+            | ask -H 'authorization: Bearer ci' http://127.0.0.1:18081/v1/systemone
+          echo "Through the proxy:"
+          body "Subject: Lunch on Friday?
+
+          Are you free for lunch on Friday? The usual place at 12:30." \
+            | ask --proxy http://127.0.0.1:18080 --cacert t/ca/ca.crt https://systemone.marshal.internal/v1/systemone
+          docker stats --no-stream marshal
+          docker logs marshal 2>&1 | tail -n 5
+          docker rm -f marshal > /dev/null
+      - name: Show the smoke requests' bodies
+        if: always()
+        run: |
+          cat smoke-requests.jsonl || true
+          echo
+          cat smoke.jsonl || true
       - name: Side by side
         run: |
           cat python.jsonl marshal.jsonl | jq -r '
