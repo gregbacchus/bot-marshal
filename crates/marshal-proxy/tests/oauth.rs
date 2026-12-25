@@ -20,8 +20,8 @@ use marshal_policy::{HostMatcher, build_chain};
 use marshal_proxy::mitm::TlsEngine;
 use marshal_proxy::{Server, ServerConfig, UpstreamGuard};
 use marshal_secrets::{
-    ClientAuth, Grant, Injection, Oauth2Config, Oauth2Source, SecretInjector, SecretSwap,
-    TokenStore,
+    ClientAuth, Grant, Injection, Oauth2Config, Oauth2Source, ScopeRule, SecretInjector,
+    SecretSwap, TokenStore,
 };
 use support::TestPki;
 use support::*;
@@ -271,7 +271,10 @@ async fn harness(source: Arc<dyn SecretSource>, redactor: Redactor) -> Harness {
     let swap = SecretSwap {
         name: "SERVICE".into(),
         injection: Injection::Bearer { source },
-        hosts: HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+        rules: vec![ScopeRule::new(
+            HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+            None,
+        )],
     };
     harness_multi(vec![swap], redactor).await
 }
@@ -417,7 +420,10 @@ async fn a_second_swap_injects_a_claim_from_the_first_swaps_id_token() {
         SecretSwap {
             name: "SERVICE".into(),
             injection: Injection::Bearer { source: oauth },
-            hosts: HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+            rules: vec![ScopeRule::new(
+                HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+                None,
+            )],
         },
         SecretSwap {
             name: "ACCOUNT_ID".into(),
@@ -429,7 +435,10 @@ async fn a_second_swap_injects_a_claim_from_the_first_swaps_id_token() {
                 name: http::HeaderName::from_static("x-api-key"),
                 source: claim_source,
             },
-            hosts: HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+            rules: vec![ScopeRule::new(
+                HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+                None,
+            )],
         },
     ];
     let h = harness_multi(swaps, redactor).await;
@@ -611,7 +620,10 @@ async fn starting_up_does_not_mint_anything() {
     let injector = SecretInjector::new(vec![SecretSwap {
         name: "SERVICE".into(),
         injection: Injection::Bearer { source: source.clone() },
-        hosts: HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+        rules: vec![ScopeRule::new(
+            HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+            None,
+        )],
     }]);
     let seeded = injector.resolve_all().await;
 
@@ -649,7 +661,10 @@ async fn a_claim_source_alongside_its_oauth2_source_still_does_not_mint_at_start
         SecretSwap {
             name: "SERVICE".into(),
             injection: Injection::Bearer { source: oauth },
-            hosts: HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+            rules: vec![ScopeRule::new(
+                HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+                None,
+            )],
         },
         SecretSwap {
             name: "ACCOUNT_ID".into(),
@@ -657,7 +672,10 @@ async fn a_claim_source_alongside_its_oauth2_source_still_does_not_mint_at_start
                 name: http::HeaderName::from_static("x-api-key"),
                 source: claim_source,
             },
-            hosts: HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+            rules: vec![ScopeRule::new(
+                HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+                None,
+            )],
         },
     ]);
     let seeded = injector.resolve_all().await;

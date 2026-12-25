@@ -12,7 +12,7 @@ use marshal_config::{Severity, validate};
 use marshal_core::{AuditSink, DenyingDecider};
 use marshal_policy::build_chain;
 use marshal_proxy::{Server, ServerConfig, UpstreamGuard};
-use marshal_secrets::{SecretInjector, SecretSwap};
+use marshal_secrets::{PathPattern, ScopeRule, SecretInjector, SecretSwap};
 
 #[derive(Debug, Parser)]
 #[command(name = "marshal", version, about = "Egress firewall for agents and bots")]
@@ -2742,7 +2742,7 @@ fn build_injector(
 /// set — so it comes back separately rather than being folded into the injector.
 fn build_secrets(
     profile: &marshal_config::model::Profile,
-    cfg: &marshal_config::model::Config,
+    _cfg: &marshal_config::model::Config,
     deps: &SecretDeps,
 ) -> anyhow::Result<(SecretInjector, Vec<Arc<marshal_secrets::Oauth2Broker>>)> {
     use marshal_core::SecretSource;
@@ -2761,7 +2761,8 @@ fn build_secrets(
         let spec: SecretSpec = serde_json::from_value(raw.clone())
             .map_err(|e| anyhow::anyhow!("request_transforms.secrets[{i}]: {e}"))?;
 
-        let hosts = build_host_matcher(&spec.rules, cfg)?;
+        let rules = build_scope_rules(&spec.rules)
+            .map_err(|e| anyhow::anyhow!("request_transforms.secrets[{i}].{e}"))?;
 
         // An `oauth2` source keys its token store and its redaction label on the swap name,
         // so it has to know that name at construction — before the `name.unwrap_or(default)`
@@ -2876,7 +2877,7 @@ fn build_secrets(
         };
         let name = spec.name.clone().unwrap_or(default_name);
 
-        swaps.push(SecretSwap { name, injection, hosts });
+        swaps.push(SecretSwap { name, injection, rules });
     }
     Ok((SecretInjector::new(swaps).excluding(exceptions), brokers))
 }
@@ -3191,13 +3192,35 @@ fn build_broker(
         .map_err(|e| anyhow::anyhow!("{e}"))
 }
 
-fn build_host_matcher(
-    rules: &[HostRule],
-    _cfg: &marshal_config::model::Config,
-) -> anyhow::Result<marshal_policy::HostMatcher> {
-    let domains: Vec<String> = rules.iter().filter_map(|r| r.host.clone()).collect();
-    let cidrs: Vec<String> = rules.iter().filter_map(|r| r.cidr.clone()).collect();
-    Ok(marshal_policy::HostMatcher::new(&domains, &cidrs)?)
+/// Compile a swap's `rules`, keeping each rule's paths with its own hosts. Errors begin with
+/// the offending `rules[j]`, for the caller to prefix.
+fn build_scope_rules(rules: &[HostRule]) -> anyhow::Result<Vec<ScopeRule>> {
+    rules
+        .iter()
+        .enumerate()
+        .map(|(j, rule)| {
+            let hosts = marshal_policy::HostMatcher::new(&rule.host, &rule.cidr)
+                .map_err(|e| anyhow::anyhow!("rules[{j}]: {e}"))?;
+            let Some(paths) = &rule.paths else { return Ok(ScopeRule::new(hosts, None)) };
+            anyhow::ensure!(
+                !hosts.is_empty(),
+                "rules[{j}]: `paths` narrows a `host` or `cidr`, and this rule has neither"
+            );
+            anyhow::ensure!(
+                !paths.is_empty(),
+                "rules[{j}].paths: an empty list matches nothing — omit `paths` to cover the \
+                 whole host"
+            );
+            let paths = paths
+                .iter()
+                .enumerate()
+                .map(|(k, p)| {
+                    PathPattern::parse(p).map_err(|e| anyhow::anyhow!("rules[{j}].paths[{k}]: {e}"))
+                })
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            Ok(ScopeRule::new(hosts, Some(paths)))
+        })
+        .collect()
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -3452,6 +3475,15 @@ struct HostRule {
     host: Option<String>,
     #[serde(default)]
     cidr: Option<String>,
+    /// Exact paths or `/prefix/*`, narrowing the rule. Absent means the whole host. An
+    /// explicit `null` (a bare `paths:` in YAML) is refused: it reads as a list somebody
+    /// meant to fill in, and treating it as absent would widen the scope.
+    #[serde(default, deserialize_with = "present_list")]
+    paths: Option<Vec<String>>,
+}
+
+fn present_list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, D::Error> {
+    <Vec<String> as serde::Deserialize>::deserialize(d).map(Some)
 }
 
 #[cfg(test)]
@@ -4300,5 +4332,37 @@ request_transforms:
         let err = build_injector(&p, &marshal_config::model::Config::default(), &test_deps())
             .unwrap_err();
         assert!(err.to_string().contains("no effect"), "{err}");
+    }
+
+    fn check_rules(rules: &str) -> anyhow::Result<()> {
+        let raw = serde_json::json!({
+            "source": { "type": "env", "var": "TOKEN" },
+            "inject": { "type": "bearer" },
+            "rules": serde_json::from_str::<serde_json::Value>(rules).unwrap(),
+        });
+        let mut profile = marshal_config::model::Profile::default();
+        profile.request_transforms.secrets = vec![raw];
+        build_secrets(&profile, &marshal_config::model::Config::default(), &test_deps()).map(drop)
+    }
+
+    #[test]
+    fn path_scoped_secret_rules_are_accepted() {
+        check_rules(r#"[{"host": "api.github.com", "paths": ["/repos/acme/*", "/graphql"]}]"#)
+            .unwrap();
+        check_rules(r#"[{"cidr": "10.0.0.0/8", "paths": ["/*"]}]"#).unwrap();
+    }
+
+    #[test]
+    fn bad_secret_rules_are_rejected_and_name_where() {
+        for (rules, expected) in [
+            (r#"[{"host": "a.test", "path": ["/x"]}]"#, "unknown field `path`"),
+            (r#"[{"host": "a.test"}, {"paths": ["/x"]}]"#, "secrets[0].rules[1]: `paths`"),
+            (r#"[{"host": "a.test", "paths": []}]"#, "rules[0].paths: an empty list"),
+            (r#"[{"host": "a.test", "paths": null}]"#, "invalid type: null"),
+            (r#"[{"host": "a.test", "paths": ["/ok", "/x*"]}]"#, "rules[0].paths[1]"),
+        ] {
+            let err = check_rules(rules).expect_err(rules).to_string();
+            assert!(err.contains(expected), "{rules}: {err}");
+        }
     }
 }

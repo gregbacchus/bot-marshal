@@ -267,6 +267,9 @@ request_transforms:
       rules: [{ host: "api.github.com" }]
 ```
 
+To use a separate token per repository owner, add `paths` to each swap's rule — see
+[Transforms § Path scoping](transforms.md#path-scoping).
+
 ### Slack (Web API)
 
 Bearer token — a bot token (`xoxb-...`) works exactly like any other Bearer credential.

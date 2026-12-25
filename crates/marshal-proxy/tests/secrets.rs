@@ -12,7 +12,7 @@ use marshal_core::{AuditSink, DenyingDecider, RequestTransform};
 use marshal_policy::{HostMatcher, build_chain};
 use marshal_proxy::mitm::TlsEngine;
 use marshal_proxy::{Server, ServerConfig, UpstreamGuard};
-use marshal_secrets::{Injection, SecretInjector, SecretSwap};
+use marshal_secrets::{Injection, ScopeRule, SecretInjector, SecretSwap};
 use support::*;
 
 /// The real credential. Deliberately shaped like a GitHub token so the DLP tests can use the
@@ -162,7 +162,10 @@ fn swap(injection: Injection) -> SecretSwap {
     SecretSwap {
         name: "TEST_SECRET".into(),
         injection,
-        hosts: HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+        rules: vec![ScopeRule::new(
+            HostMatcher::new(Vec::<&str>::new(), ["127.0.0.0/8"]).unwrap(),
+            None,
+        )],
     }
 }
 
@@ -397,7 +400,10 @@ async fn requests_to_other_hosts_are_not_touched() {
     // The swap is scoped by host. A request to a host the swap does not name must not be
     // authenticated with a credential meant for somewhere else.
     let mut s = swap(Injection::Bearer { source: fixed_source() });
-    s.hosts = HostMatcher::new(["only.example.com"], Vec::<&str>::new()).unwrap();
+    s.rules = vec![ScopeRule::new(
+        HostMatcher::new(["only.example.com"], Vec::<&str>::new()).unwrap(),
+        None,
+    )];
     let h = harness(ALLOW_LOOPBACK, vec![s], &[REAL_SECRET]).await;
 
     let seen = reflect(&h, |b| b.body(empty()).unwrap()).await;

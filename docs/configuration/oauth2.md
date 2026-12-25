@@ -535,7 +535,7 @@ refresh tokens — never consumes a rotation just by starting or reloading.
 
 Secrets are redacted in every audit path and log line.
 
-**Within a swap's host scope, *every* allowed request is authenticated** — not just ones the
+**Within the scope of a swap's `rules`, *every* allowed request is authenticated** — not just ones the
 agent tried to authenticate. `rules` is therefore the entire trust boundary for that
 credential, not host-allowlist-plus-something-else. Scope a swap as narrowly as the endpoint
 that actually needs it. See
