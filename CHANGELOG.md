@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.15.0](https://github.com/gregbacchus/bot-marshal/compare/fcf645f706ba8396a628d7cb58fafd31e46c88b0..v0.15.0) - 2026-12-25
+#### Features
+- (**secrets**) scope secret injection rules by path - ([fcf645f](https://github.com/gregbacchus/bot-marshal/commit/fcf645f706ba8396a628d7cb58fafd31e46c88b0)) - test, Claude Sonnet 5.6
+
+- - -
+
 ## [v0.14.1](https://github.com/gregbacchus/bot-marshal/compare/47846b8f24b6acb6f333805ece2456e1ea8675c9..v0.14.1) - 2026-12-24
 #### Bug Fixes
 - (**decide**) quantize Laya's weights to 7 bits so x86 CPUs without VNNI answer correctly - ([47846b8](https://github.com/gregbacchus/bot-marshal/commit/47846b8f24b6acb6f333805ece2456e1ea8675c9)) - Claude, Claude Opus 5.5
