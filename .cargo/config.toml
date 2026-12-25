@@ -1,0 +1,8 @@
+# Keep builds and tests from taking over the machine: ONNX Runtime bindings, TLS and the rest
+# make a full-width build heavy. Raise these for one run with `-j` or the environment.
+[build]
+jobs = 4
+
+[env]
+# Tests within one test binary. An exported RUST_TEST_THREADS wins over this.
+RUST_TEST_THREADS = "4"

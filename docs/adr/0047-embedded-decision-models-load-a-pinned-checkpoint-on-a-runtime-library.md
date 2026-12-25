@@ -1,6 +1,6 @@
 # ADR 0047: Embedded decision models load a pinned, hashed checkpoint on an ONNX Runtime library named at startup
 
-* **Status:** Proposed
+* **Status:** Partially superseded by [ADR-0048](0048-images-that-carry-a-model-enable-it-without-config.md) (a baked-in model no longer needs its digests in config)
 * **Date:** 2026-12-24
 
 ## Context

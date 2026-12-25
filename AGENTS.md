@@ -24,6 +24,18 @@ All four are CI gates (`.github/workflows/ci.yml`), plus `cargo-deny`. **Clippy 
 Do not report a change as done until these pass. If a step fails or was skipped, say so
 plainly with the output.
 
+### Use limited resources
+
+Builds and tests must not take over the machine.
+
+* `.cargo/config.toml` caps build jobs and test threads at 4. Do not raise either, with `-j`,
+  `--test-threads` or the environment, unless asked.
+* Run cargo at low priority: `nice -n 19 cargo ...`. Cargo has no setting for this.
+* Run one build or test command at a time, not several in parallel or in the background.
+* The same limits apply to anything else heavy: cap `docker build`, and do not build
+  `examples/docker/Dockerfile.decision` locally (it exports and quantizes a large model) unless
+  asked. CI builds it.
+
 ### Live verification
 
 Unit tests do not prove the binary behaves. For anything touching the request path, config

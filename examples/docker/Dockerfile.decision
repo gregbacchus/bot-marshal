@@ -11,8 +11,8 @@
 # Everything fetched is pinned: the ONNX Runtime wheel by SHA-256, Laya's exporter by git
 # commit, the checkpoint by Hugging Face commit (and each weight file by the SHA-256 that commit
 # records), and the export toolchain to the versions Laya's own CI uses. The model stage checks
-# the export against PyTorch before quantizing it. The model's own digests, which
-# `decision.models.<name>.files` needs, are written to /opt/bot-marshal/models/laya-q8.yaml.
+# the export against PyTorch before quantizing it. The model's own digests are written to
+# /opt/bot-marshal/models/laya-q8.yaml, which the default image points MARSHAL_DECISION_MODELS at.
 #
 # docs/kubernetes.md and docs/configuration/decision-models.md describe how to use it.
 
@@ -148,3 +148,6 @@ ENTRYPOINT ["/marshal"]
 # The default: marshal, ONNX Runtime and the 8-bit Laya model.
 FROM runtime AS laya-q8
 COPY --from=export /models/ /opt/bot-marshal/models/
+# Every config loaded in this image gets the model without listing it (ADR-0048). Set it empty to
+# turn that off.
+ENV MARSHAL_DECISION_MODELS=/opt/bot-marshal/models/laya-q8.yaml

@@ -21,6 +21,46 @@ documents. Treat the model as a second layer behind marshal's deterministic rule
 default threshold, and measure it on your own mail before trusting it (see
 [Measuring it](#measuring-it)). Everything that goes wrong still withholds the message.
 
+## In the `-laya-q8` image
+
+`ghcr.io/gregbacchus/marshal:<version>-laya-q8` needs no `decision:` block. The model is loaded
+as `laya-q8`, and agents reach it at `https://systemone.marshal.internal/v1/systemone`. As for
+any other host, their profile has to allow it:
+
+```yaml
+profile:
+  default_action: deny
+  policy:
+    - layer: allowlist
+      allow: { domains: [systemone.marshal.internal] }
+      on_match: allow
+      on_miss: pass
+```
+
+Write only what you want to change:
+
+```yaml
+decision:
+  runtime:
+    threads: 2
+  models:
+    laya-q8:
+      concurrency: 2
+```
+
+* A `laya-q8` entry with neither `dir` nor `files` takes both from the image.
+* If `models` names only other models, the bundled one is not loaded. Add `laya-q8: {}` to have
+  both. An existing config that lists the image's model under another name therefore still loads
+  it once.
+* Writing `serve` replaces the default, so keep `proxy_hosts` in it if agents should still reach
+  the model. `serve: null` serves nothing.
+* To turn the bundled model off, run the container with `MARSHAL_DECISION_MODELS` set empty.
+
+The variable names a file of `decision.models` entries, and the image points it at
+`/opt/bot-marshal/models/laya-q8.yaml`
+([ADR-0048](../adr/0048-images-that-carry-a-model-enable-it-without-config.md)). The rest of
+this page is for running a model anywhere else.
+
 ## Getting the model
 
 The quickest way is an image that already has it: `ghcr.io/gregbacchus/marshal:<version>-laya-q8`
@@ -81,8 +121,8 @@ decision:
 | `runtime.library` | `ORT_DYLIB_PATH`, else `libonnxruntime.so` / `.dylib` / `onnxruntime.dll` on the library path | the ONNX Runtime shared library. Relative to the config file. |
 | `runtime.device` | `auto` | `auto`, `cpu`, `cuda`, `coreml`, `directml`, `qnn` or `openvino` |
 | `runtime.threads` | ONNX Runtime's choice (one per core) | threads one inference may use |
-| `models.<name>.dir` | required | the checkpoint directory. Relative to the config file; `~/` expands. |
-| `models.<name>.files` | required | every file the model reads, with its SHA-256. Must include `model.onnx`. |
+| `models.<name>.dir` | required (bundled models excepted) | the checkpoint directory. Relative to the config file; `~/` expands. |
+| `models.<name>.files` | required (bundled models excepted) | every file the model reads, with its SHA-256. Must include `model.onnx`. |
 | `models.<name>.download` | none | fetch missing files (below) |
 | `models.<name>.timeout` | `30s` | one answer, including waiting for a free slot |
 | `models.<name>.concurrency` | `1` | answers computed at once; each holds its own activations |

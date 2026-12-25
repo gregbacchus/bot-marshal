@@ -1,7 +1,6 @@
 # marshal as a Deployment that agent pods use as their proxy. See docs/kubernetes.md.
 #
-# Before applying: create the marshal-ca and marshal-env Secrets (the doc shows how), and copy
-# the model's digests into config.yaml.
+# Before applying: create the marshal-ca and marshal-env Secrets (the doc shows how).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -51,7 +50,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: marshal
-          # Pin a version, and copy the model's digests from that same image.
+          # Pin a version.
           image: ghcr.io/gregbacchus/marshal:laya-q8
           args: ["--config", "/etc/bot-marshal/config.yaml", "serve"]
           env:

@@ -13,12 +13,14 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DecisionConfig {
     #[serde(default)]
     pub runtime: DecisionRuntime,
-    /// Models by the name the rest of the config uses for them.
+    /// Models by the name the rest of the config uses for them. May be left out only where the
+    /// image bundles a model (see [`crate::bundled`]).
+    #[serde(default)]
     pub models: BTreeMap<String, DecisionModel>,
     /// Answering System One requests from other programs and from agents. Unset means the
     /// models are only used inside marshal (by the mail filter).
@@ -78,11 +80,14 @@ impl DecisionDevice {
 pub struct DecisionModel {
     /// The checkpoint directory: `model.onnx` and its `model.onnx.data`,
     /// `rl_agent_config.json`, and `tokenizer/`. Relative paths are relative to this config
-    /// file; `~/` expands against `$HOME`.
+    /// file; `~/` expands against `$HOME`. An entry under a bundled model's name may leave
+    /// this and `files` out together.
+    #[serde(default)]
     pub dir: String,
     /// Every file the model reads, as a path relative to `dir`, with its SHA-256 in hex. A
     /// missing or mismatched file stops marshal from starting; a file not listed here is
     /// never read.
+    #[serde(default)]
     pub files: BTreeMap<String, String>,
     /// Fetch files that are missing from `dir`. Files already present are checked, never
     /// replaced.
@@ -141,6 +146,18 @@ pub struct DecisionServe {
     pub models: BTreeMap<String, String>,
     #[serde(default = "default_max_request_bytes")]
     pub max_request_bytes: usize,
+}
+
+impl Default for DecisionServe {
+    fn default() -> Self {
+        Self {
+            listen: None,
+            api_key_env: None,
+            proxy_hosts: Vec::new(),
+            models: BTreeMap::new(),
+            max_request_bytes: default_max_request_bytes(),
+        }
+    }
 }
 
 impl DecisionServe {

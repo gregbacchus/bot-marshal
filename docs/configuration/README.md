@@ -20,6 +20,9 @@ errors report the file and, when available, the line and column without echoing 
 * [Mailbox access](mail.md) — the filtering IMAP listener: read-only mail for agents, with restricted messages withheld.
 * [Embedded decision models](decision-models.md) — a System One model run inside marshal: pinned, hashed files, CPU/GPU/NPU, and a `/v1/systemone` endpoint for local programs and agents.
 
+The `-laya-q8` container image enables its
+[embedded decision model](decision-models.md#in-the--laya-q8-image) without a `decision:` block.
+
 Judge providers use `dialect: openai`, `anthropic`, or `system_one`. There is no `type`
 field. When migrating older chat configs, rename `provider.type` to `provider.dialect`.
 For old native providers, set `dialect: system_one` and supply the service origin explicitly

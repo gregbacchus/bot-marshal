@@ -12,6 +12,10 @@ Every subcommand accepts these, before the subcommand name:
 | `--log-sink <dest>` | `MARSHAL_LOG_SINK` | `auto` | `auto`, `stdout`, `journald`, `syslog` |
 | `--log-format <fmt>` | `MARSHAL_LOG_FORMAT` | `auto` | `auto`, `pretty`, `json` — stdout only |
 
+`MARSHAL_DECISION_MODELS`, which has no flag, names a file of `decision.models` entries that every
+loaded config gets. The `-laya-q8` image sets it; see
+[Embedded decision models](configuration/decision-models.md#in-the--laya-q8-image).
+
 ```bash
 marshal --config /etc/bot-marshal/marshal.yaml --log debug serve
 ```

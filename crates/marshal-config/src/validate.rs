@@ -712,13 +712,19 @@ fn check_decision(cfg: &Config, out: &mut Vec<Diagnostic>) {
 
     let Some(decision) = &cfg.decision else { return };
     if decision.models.is_empty() {
-        error("decision.models".into(), "empty — name at least one model".into());
+        error(
+            "decision.models".into(),
+            "empty — name at least one model; only the `-laya-q8` image bundles one".into(),
+        );
     }
     if decision.runtime.threads == Some(0) {
         error("decision.runtime.threads".into(), "must be at least 1, or unset".into());
     }
     for (name, model) in &decision.models {
         let at = format!("decision.models.{name}");
+        if model.dir.is_empty() {
+            error(format!("{at}.dir"), "missing — the directory holding the checkpoint".into());
+        }
         if model.files.is_empty() {
             error(format!("{at}.files"), "empty — list every file the model reads".into());
         }
