@@ -7,8 +7,8 @@
 //! authentication in the first place. `git clone https://github.com/owner/repo`, with no
 //! credential anywhere in the command, authenticates.
 //!
-//! `rules` (the host scope a swap applies to) is therefore the entire trust boundary: within
-//! it, every request the chain already allowed gets the credential, whether or not the agent
+//! `rules` (the hosts, and optionally paths, a swap applies to — see [`crate::scope`]) is
+//! therefore the entire trust boundary: within it, every request the chain already allowed gets the credential, whether or not the agent
 //! was trying to authenticate. Scope a swap as narrowly as the endpoint that actually needs
 //! the credential.
 //!
@@ -25,7 +25,8 @@ use marshal_core::{
     BodyHandle, BodyRequirement, Error, RequestContext, RequestTransform, Result, SecretSource,
     SecretValue, base64_encode, percent_encode,
 };
-use marshal_policy::HostMatcher;
+
+use crate::scope::{ScopeMatch, ScopeRule, match_rules, percent_decode};
 
 /// How the credential is formatted and which header (or, for [`Injection::Query`], query
 /// parameter) it is set on. Each variant owns exactly the secret source(s) it needs to resolve.
@@ -56,12 +57,13 @@ pub enum Injection {
     },
 }
 
-/// One credential rule: what to inject ([`Injection`]) and where it applies ([`HostMatcher`]).
+/// One credential rule: what to inject ([`Injection`]) and where it applies ([`ScopeRule`]).
 pub struct SecretSwap {
     /// Name for the audit trail. Never the value.
     pub name: String,
     pub injection: Injection,
-    pub hosts: HostMatcher,
+    /// Any one of these matching is enough.
+    pub rules: Vec<ScopeRule>,
 }
 
 impl std::fmt::Debug for SecretSwap {
@@ -188,8 +190,14 @@ impl RequestTransform for SecretInjector {
             return Ok(());
         }
         for swap in &self.swaps {
-            if swap.hosts.matches(&cx.authority.host).is_none() {
-                continue;
+            match match_rules(&swap.rules, &cx.authority.host, cx.uri.path()) {
+                ScopeMatch::Matched => {}
+                ScopeMatch::Unmatched => continue,
+                ScopeMatch::AmbiguousPath => {
+                    cx.evidence
+                        .record(format!("secrets.not_injected.{}.ambiguous_path", swap.name), true);
+                    continue;
+                }
             }
 
             let injected = match &swap.injection {
@@ -437,39 +445,14 @@ fn canonical_query_string(query: &str) -> String {
         .filter(|pair| !pair.is_empty())
         .map(|pair| {
             let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-            (percent_encode(&percent_decode(k)), percent_encode(&percent_decode(v)))
+            (
+                percent_encode(&percent_decode(k.as_bytes())),
+                percent_encode(&percent_decode(v.as_bytes())),
+            )
         })
         .collect();
     pairs.sort();
     pairs.into_iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&")
-}
-
-fn percent_decode(input: &str) -> Vec<u8> {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
-        {
-            out.push((h << 4) | l);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    out
-}
-
-fn hex_val(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -496,8 +479,7 @@ mod tests {
         let injector = SecretInjector::new(vec![SecretSwap {
             name: "SERVICE".into(),
             injection: Injection::Bearer { source: Arc::new(Boom) },
-            hosts: marshal_policy::HostMatcher::new(["auth.example.com"], Vec::<&str>::new())
-                .unwrap(),
+            rules: vec![rule("auth.example.com", None)],
         }])
         .excluding(vec![("auth.example.com".to_owned(), "/oauth2/authorize".to_owned())]);
 
@@ -509,6 +491,83 @@ mod tests {
         // what proves the exclusion above was doing the work rather than the host not matching.
         let mut other = context("auth.example.com", "/v1/things");
         assert!(injector.apply(&mut other).await.is_err());
+    }
+
+    fn rule(host: &str, path: Option<&str>) -> ScopeRule {
+        ScopeRule::new(
+            marshal_policy::HostMatcher::new([host], Vec::<&str>::new()).unwrap(),
+            path.map(|p| vec![crate::scope::PathPattern::parse(p).unwrap()]),
+        )
+    }
+
+    #[derive(Debug)]
+    struct Fixed(&'static str);
+
+    #[async_trait::async_trait]
+    impl SecretSource for Fixed {
+        fn name(&self) -> &str {
+            self.0
+        }
+        async fn resolve(&self) -> Result<SecretValue> {
+            Ok(SecretValue::new(self.0))
+        }
+    }
+
+    fn bearer(token: &'static str, path: &str) -> SecretSwap {
+        SecretSwap {
+            name: token.into(),
+            injection: Injection::Bearer { source: Arc::new(Fixed(token)) },
+            rules: vec![rule("api.example.com", Some(path))],
+        }
+    }
+
+    #[tokio::test]
+    async fn two_secrets_on_one_host_each_inject_only_on_their_own_paths() {
+        let injector = SecretInjector::new(vec![
+            bearer("token-a", "/repos/a/*"),
+            bearer("token-b", "/repos/b/*"),
+        ]);
+
+        for (path, expected) in [
+            ("/repos/a/x", Some("Bearer token-a")),
+            ("/repos/b/x", Some("Bearer token-b")),
+            ("/repos/c/x", None),
+            ("/repos/a/../b/x", None),
+            ("/repos/c/x?next=/repos/a/y", None),
+        ] {
+            let mut cx = context("api.example.com", path);
+            injector.apply(&mut cx).await.unwrap();
+            let got = cx.headers.get(http::header::AUTHORIZATION).map(|v| v.to_str().unwrap());
+            assert_eq!(got, expected, "{path}");
+            assert_eq!(
+                cx.evidence.fact("secrets.not_injected.token-a.ambiguous_path").is_some(),
+                path.contains(".."),
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_swap_out_of_scope_is_never_resolved() {
+        // A broken credential for one set of paths must not fail requests for another.
+        #[derive(Debug)]
+        struct Broken;
+        #[async_trait::async_trait]
+        impl SecretSource for Broken {
+            fn name(&self) -> &str {
+                "BROKEN"
+            }
+            async fn resolve(&self) -> Result<SecretValue> {
+                Err(Error::Config("resolved out of scope".into()))
+            }
+        }
+        let mut broken = bearer("unused", "/repos/a/*");
+        broken.injection = Injection::Bearer { source: Arc::new(Broken) };
+        let injector = SecretInjector::new(vec![broken, bearer("token-b", "/repos/b/*")]);
+
+        let mut cx = context("api.example.com", "/repos/b/x");
+        injector.apply(&mut cx).await.unwrap();
+        assert_eq!(cx.headers.get(http::header::AUTHORIZATION).unwrap(), "Bearer token-b");
     }
 
     fn context(host: &str, path: &str) -> RequestContext {

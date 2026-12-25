@@ -116,7 +116,7 @@ including nothing at all.
 |---|---|
 | `source` | where the credential comes from: `env`, `file`, `oauth2`, or `oauth2_claim` — required for every `inject.type` except `sigv4`, which carries its own sources instead |
 | `inject` | how, and where, to set the credential — see below |
-| `rules` | the hosts this swap applies to — a credential is never offered to a host that shouldn't see it |
+| `rules` | where this swap applies: hosts, optionally [narrowed to paths](#path-scoping) — a credential is never offered to a host that shouldn't see it |
 
 Five injection kinds:
 
@@ -142,6 +142,65 @@ request_transforms:
       inject: { type: header, name: "X-Api-Key" }
       rules: [{ host: "api.example.com" }]
 ```
+
+### Path scoping
+
+Each entry in `rules` takes a `host` or `cidr`, and optionally `paths`. A swap applies when any
+one entry matches both the host and the path; an entry's `paths` narrow only that entry's hosts.
+Without `paths`, the entry covers the whole host.
+
+This is what lets one host take a different credential per path, such as a fine-grained GitHub
+token for each repository owner:
+
+```yaml
+request_transforms:
+  secrets:
+    - name: GITHUB_TOKEN_ACME
+      source: { type: env, var: GITHUB_TOKEN_ACME }
+      inject: { type: bearer }
+      rules: [{ host: "api.github.com", paths: ["/repos/acme/*", "/orgs/acme/*"] }]
+    - name: GITHUB_TOKEN_GLOBEX
+      source: { type: env, var: GITHUB_TOKEN_GLOBEX }
+      inject: { type: bearer }
+      rules: [{ host: "api.github.com", paths: ["/repos/globex/*"] }]
+```
+
+There are two forms of pattern:
+
+| pattern | matches |
+|---|---|
+| `/graphql` | exactly that path — not `/graphql/` |
+| `/repos/acme/*` | everything below `/repos/acme/`, at any depth — not `/repos/acme` itself, and never `/repos/acme-evil/x`. List the bare path as well if it needs the credential |
+
+`*` is accepted only as a whole trailing segment. The query string is not part of the path.
+Matching is **case-sensitive**: a client that writes `/repos/Acme/x` gets no credential, even
+where the service itself would treat the two as the same owner. Write patterns decoded —
+`%` escapes, `?`, `#`, `;`, `\` and dot segments in a pattern are rejected, as are `paths: []`,
+an empty `paths:`, and `paths` on an entry with no `host` or `cidr`.
+
+**Ambiguous paths get no credential.** The proxy forwards the path exactly as the client wrote
+it, and servers differ in how they read one. So a request whose path contains `.` or `..` —
+written plainly, percent-encoded (even more than once; escapes nested more than eight deep are
+refused outright), behind an encoded `/` or `\`, or before
+`;` — or a malformed escape, a NUL, or bytes that are not UTF-8, matches no path-scoped entry.
+The request is still forwarded, without that credential, and the audit record carries
+`secrets.not_injected.<name>.ambiguous_path`. Each segment is otherwise compared after one
+round of percent-decoding, and an encoded `/` never creates a segment boundary.
+
+Things to watch:
+
+* **Endpoints that do not name the owner in the path** — GitHub's `/graphql`, `/user` and
+  `/search/...`, for instance — get no credential unless some entry lists them, and listing one
+  gives that credential's full reach to whatever the request body or query asks for.
+* **GitHub pagination links** name the repository by number (`/repositories/<id>/...`), not by
+  owner, so a client following `Link: rel="next"` gets no credential on later pages unless
+  `/repositories/<id>/*` is listed for that repository.
+* **Overlapping swaps that set the same header are last-wins**, in list order. A host-wide swap
+  listed after a path-scoped one overrides it.
+* The path matched is the one being sent upstream, after `llm_router` has rewritten it.
+* Path scoping limits where marshal *adds* a credential. It does not refuse other paths, and a
+  header the client sent itself is left alone there; use a [policy layer](policy-layers.md) to
+  deny requests.
 
 ### Where `env` sources get their value
 
