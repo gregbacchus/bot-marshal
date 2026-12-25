@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.16.0](https://github.com/gregbacchus/bot-marshal/compare/94ca76c3e9d9a716e69ca2e9b16f55672c680382..v0.16.0) - 2026-12-25
+#### Features
+- (**decide**) enable the bundled decision model in the laya-q8 image without config - ([94ca76c](https://github.com/gregbacchus/bot-marshal/commit/94ca76c3e9d9a716e69ca2e9b16f55672c680382)) - Greg Bacchus, Claude Sonnet 5.6
+
+- - -
+
 ## [v0.15.0](https://github.com/gregbacchus/bot-marshal/compare/fcf645f706ba8396a628d7cb58fafd31e46c88b0..v0.15.0) - 2026-12-25
 #### Features
 - (**secrets**) scope secret injection rules by path - ([fcf645f](https://github.com/gregbacchus/bot-marshal/commit/fcf645f706ba8396a628d7cb58fafd31e46c88b0)) - test, Claude Sonnet 5.6
