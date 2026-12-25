@@ -38,21 +38,16 @@ docker build -f examples/docker/Dockerfile.decision --target runtime -t marshal:
 
 ### The model's digests
 
-marshal hashes every model file at startup against `decision.models.<name>.files` and refuses to
-start on a mismatch, so the configuration has to carry the digests of the files in the image you
-run. Each release attaches them as `laya-q8.yaml`, and the images carry the same file:
+The `-laya-q8` image needs none in the configuration: it
+[enables its model itself](configuration/decision-models.md#in-the--laya-q8-image), and still
+hashes every file at startup.
+
+With the `-ort` image you supply the model, and `decision.models.<name>.files` has to carry its
+digests. For the published model, each release attaches them as `laya-q8.yaml`, ready to paste:
 
 ```nu
-# From the release.
 gh release download v<version> --repo gregbacchus/bot-marshal --pattern laya-q8.yaml
-
-# Or from the image.
-let id = (docker create ghcr.io/gregbacchus/marshal:<version>-laya-q8 | str trim)
-docker cp $"($id):/opt/bot-marshal/models/laya-q8.yaml" laya-q8.yaml
-docker rm $id
 ```
-
-It is the `decision.models` entry, ready to paste:
 
 ```yaml
 laya-q8:
@@ -63,9 +58,8 @@ laya-q8:
     ...
 ```
 
-Pin the image by version (or digest), and copy the digests from that same version. A floating tag
-that moves to a new export stops marshal at startup until the digests are updated, which is the
-check working.
+Pin the image by version (or digest). With pasted digests, copy them from that same version: a
+floating tag that moves to a new export stops marshal at startup until they are updated.
 
 ## What the cluster needs
 
@@ -103,7 +97,6 @@ let management_key = (random chars --length 40)
 let decision_key = (random chars --length 40)
 kubectl -n bot-marshal create secret generic marshal-env $"--from-literal=MARSHAL_MANAGEMENT_KEY=($management_key)" $"--from-literal=MARSHAL_DECISION_KEY=($decision_key)"
 
-# After pasting laya-q8.yaml's digests into config.yaml:
 kubectl -n bot-marshal apply -k .
 ```
 
@@ -174,7 +167,7 @@ files.
 
 Three ways to get the files there:
 
-1. **Baked**: the `-laya-q8` image, with the digests from the same version. Nothing else to mount.
+1. **Baked**: the `-laya-q8` image. Nothing else to mount or configure.
 2. **Image volume**: the `-ort` image, with the model image mounted read-only. The model can then
    change without changing marshal, and the other way round.
 3. **Downloaded**: the `-ort` image, a writable volume, and `download` pointing at a Hugging Face
@@ -198,7 +191,8 @@ Three ways to get the files there:
 ```
 
 The model image holds `laya-q8.yaml` at its root, beside the files; marshal never reads a file
-its configuration does not list.
+its configuration does not list. Add its entry under `decision.models`, and `decision.serve` if
+agents should reach it: the `-ort` image enables neither by itself.
 
 ### Startup, threads and memory
 
@@ -231,7 +225,7 @@ credentials out of the pod's environment.
 
 ## Checked so far
 
-On k3s 1.36.8 with a stand-in model of Laya's layout, from this page's manifests:
+On k3s 1.36.8 with a stand-in model of Laya's layout, from this page's manifests, with the model listed in the configuration:
 
 * the agent pod's request to `systemone.marshal.internal` through the proxy was answered by the
   model, as identity `agent`;

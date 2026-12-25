@@ -5,6 +5,7 @@
 //! directory, one bundle per file under `bundles/`, and one transform bundle per file under
 //! `transforms/` — see [`load`].
 
+pub mod bundled;
 pub mod decision;
 pub mod duration;
 pub mod env_file;

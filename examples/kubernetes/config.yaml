@@ -48,17 +48,7 @@ decision:
     # ONNX Runtime sizes its pool from the cores it can see, not the pod's CPU limit. Match this
     # to the limit in marshal.yaml.
     threads: 2
-  models:
-    # Copy this entry from /opt/bot-marshal/models/laya-q8.yaml in the image you run. The
-    # digests below are placeholders: marshal refuses to start until they match the files.
-    laya-q8:
-      dir: /opt/bot-marshal/models/laya-q8
-      files:
-        model.onnx: 0000000000000000000000000000000000000000000000000000000000000000
-        model.onnx.data: 0000000000000000000000000000000000000000000000000000000000000000
-        rl_agent_config.json: 0000000000000000000000000000000000000000000000000000000000000000
-        tokenizer/tokenizer.json: 0000000000000000000000000000000000000000000000000000000000000000
-        tokenizer/tokenizer_config.json: 0000000000000000000000000000000000000000000000000000000000000000
+  # No `models:`: the -laya-q8 image brings `laya-q8` with it.
   serve:
     # Other pods reach the model through the proxy, over HTTPS, with a profile that allows
     # this host. The plain-HTTP listener stays on loopback, for containers in this pod.

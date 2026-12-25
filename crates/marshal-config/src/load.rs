@@ -38,6 +38,13 @@ pub enum LoadError {
         source: crate::YamlError,
     },
 
+    #[error("{var}: {source}")]
+    Manifest {
+        var: &'static str,
+        #[source]
+        source: Box<LoadError>,
+    },
+
     #[error(
         "bundle `{name}` is defined both in {path} and inline in the base config — name it in \
          only one place"
@@ -58,6 +65,13 @@ pub fn load(path: impl AsRef<Path>) -> Result<Config, LoadError> {
     let path = path.as_ref();
     let mut cfg: Config = read_one(path)?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
+
+    if let Some(manifest) = crate::bundled::manifest_path() {
+        // Read again, untyped: the typed config cannot tell `serve: null` from no `serve`.
+        let raw: serde_json::Value = read_one(path)?;
+        let serve_given = raw.get("decision").and_then(|d| d.get("serve")).is_some();
+        crate::bundled::apply(&mut cfg.decision, serve_given, &manifest)?;
+    }
 
     let profiles_dir = resolve_dir(dir, &cfg.profiles_path);
     for (name, _found_at, profile) in load_dir::<Profile>(&profiles_dir)? {
@@ -109,7 +123,7 @@ fn expand_tilde(p: &str, home: Option<std::ffi::OsString>) -> PathBuf {
     }
 }
 
-fn read_one<T: DeserializeOwned>(path: &Path) -> Result<T, LoadError> {
+pub(crate) fn read_one<T: DeserializeOwned>(path: &Path) -> Result<T, LoadError> {
     let text = std::fs::read_to_string(path)
         .map_err(|source| LoadError::Io { path: path.to_path_buf(), source })?;
     crate::from_yaml(&text).map_err(|source| LoadError::Parse { path: path.to_path_buf(), source })

@@ -12,7 +12,7 @@ reachable through it, and network policy that makes the proxy the agent's only w
 | `kustomization.yaml` | turns the config and profiles into ConfigMaps |
 
 [docs/kubernetes.md](../../docs/kubernetes.md) says what to create first (the CA and key
-Secrets, the model's digests) and why each setting is there. Then, from this directory:
+Secrets) and why each setting is there. Then, from this directory:
 
 ```nu
 kubectl -n bot-marshal apply -k .
