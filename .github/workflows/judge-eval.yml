@@ -1,5 +1,5 @@
-# Runs judge-all.py on a GitHub runner. Goes to .github/workflows/judge-eval.yml on a throwaway
-# branch `test/judge-eval`, with the three judge-* files in scripts/judge-eval/. Never merge it.
+# Measures what the llama-server sidecar costs: image size, model size and memory, using the
+# same image, arguments and model as llm-sidecar.yaml. Runs only on the throwaway branch.
 name: Judge model test
 on:
   push:
@@ -7,47 +7,39 @@ on:
 permissions:
   contents: read
 jobs:
-  judge:
-    name: judge (${{ matrix.shape }})
-    strategy:
-      fail-fast: false
-      matrix:
-        shape: [current, host-path, host-only, url, request-line, http, sentence, owner-first, owner-only, owner-sentence]
+  size:
+    name: size and memory
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      # Needs about 3 GB of disk and 3 GB of memory. Stop early, saying why, if there is less than 6.
-      - name: Check the runner has room
+      - name: Measure image, model and memory
         run: |
           set -euo pipefail
-          disk=$(df --output=avail -BG "$RUNNER_TEMP" | tail -1 | tr -dc 0-9)
-          mem=$(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo)
-          echo "::notice title=runner::$(nproc) CPUs, ${mem} GB memory free, ${disk} GB disk free"
-          if [ "$disk" -lt 6 ] || [ "$mem" -lt 6 ]; then
-            echo "::error::not enough room: ${disk} GB disk, ${mem} GB memory free"
-            exit 1
-          fi
-      - name: Fetch llama-server and the models, checking digests
-        run: |
-          set -euo pipefail
-          d="$RUNNER_TEMP/eval"
-          mkdir -p "$d/gguf" "$d/llamacpp"
-          get() { curl -sSfL --retry 3 -o "$1" "$2"; echo "$3  $1" | sha256sum -c -; }
-          hf=https://huggingface.co
-          get "$d/gguf/d3-lite.gguf" "$hf/ggml-org/vllm-d3-lite-GGUF/resolve/0d544132bc35075d6346013f56454ea6dc19e640/vllm-d3-lite-Q8_0.gguf" 14e1d3ad398bdc245b5afe42e4e2a90e12b17fac699d3ab28c3b7632aaacc827
-          get "$d/llama.tgz" https://github.com/ggml-org/llama.cpp/releases/download/b13712/llama-b13712-bin-ubuntu-x64.tar.gz d3c9ba3865eb52b2eea80f84a3185cf6a2cb4b5a80c8909d43f5eda2368bfeec
-          tar xzf "$d/llama.tgz" -C "$d/llamacpp"
-      - name: Try one description of the request on d3-lite
-        env:
-          SHAPE: ${{ matrix.shape }}
-        run: |
-          set -euo pipefail
-          d="$RUNNER_TEMP/eval"
-          "$d/llamacpp/llama-b13712/llama-server" -m "$d/gguf/d3-lite.gguf" --host 127.0.0.1 --port 11440 \
-            -c 8192 -np 1 -b 2048 -ub 2048 --cache-ram 0 > "$RUNNER_TEMP/server.log" 2>&1 &
-          pid=$!
-          trap 'kill $pid' EXIT
-          for i in $(seq 120); do curl -sf http://127.0.0.1:11440/health >/dev/null && break; sleep 1; done
-          curl -sf http://127.0.0.1:11440/health >/dev/null || { tail -20 "$RUNNER_TEMP/server.log"; exit 1; }
-          python3 -I scripts/judge-eval/sweep3.py http://127.0.0.1:11440 d3-lite "$SHAPE"
+          image=ghcr.io/ggml-org/llama.cpp:server@sha256:997afcc08f53e946733e60c3677171103c47cd0d588b68375f30eca3978a5647
+          m="$RUNNER_TEMP/model.gguf"
+          curl -sSfL --retry 3 -o "$m" https://huggingface.co/ggml-org/vllm-d3-lite-GGUF/resolve/0d544132bc35075d6346013f56454ea6dc19e640/vllm-d3-lite-Q8_0.gguf
+          echo "14e1d3ad398bdc245b5afe42e4e2a90e12b17fac699d3ab28c3b7632aaacc827  $m" | sha256sum -c -
+          chmod 644 "$m"
+          docker pull -q "$image"
+          img=$(docker image inspect "$image" --format '{{.Size}}')
+          echo "::notice title=sizes::image on disk ${img} bytes, model file $(stat -c %s "$m") bytes"
+          id=$(docker run -d --network host --memory 3g --cpus 4 -v "$m:/models/model.gguf:ro" "$image" \
+            -m /models/model.gguf --host 127.0.0.1 --port 11440 -c 8192 -np 1 -t 4 -b 2048 -ub 2048 --cache-ram 0)
+          trap 'docker logs "$id" 2>&1 | tail -20; docker rm -f "$id" >/dev/null' EXIT
+          for i in $(seq 180); do curl -sf http://127.0.0.1:11440/health >/dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:11440/health >/dev/null
+          cg="/sys/fs/cgroup/system.slice/docker-$id.scope"
+          report() {
+            local now peak anon file
+            now=$(cat "$cg/memory.current"); peak=$(cat "$cg/memory.peak")
+            anon=$(awk '$1=="anon" {print $2}' "$cg/memory.stat")
+            file=$(awk '$1=="file" {print $2}' "$cg/memory.stat")
+            echo "::notice title=$1::now ${now}, peak ${peak}, anonymous ${anon}, file cache ${file} (bytes)"
+          }
+          report "loaded and idle"
+          python3 -I scripts/judge-eval/size_load.py http://127.0.0.1:11440 judge
+          report "after 20 judge requests"
+          python3 -I scripts/judge-eval/size_load.py http://127.0.0.1:11440 mail
+          report "after 20 full-size mail chunks"
+          echo "::notice title=oom::$(grep '^oom_kill ' "$cg/memory.events")"
