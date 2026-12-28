@@ -31,19 +31,16 @@ jobs:
           get() { curl -sSfL --retry 3 -o "$1" "$2"; echo "$3  $1" | sha256sum -c -; }
           hf=https://huggingface.co
           get "$d/gguf/d3-lite.gguf" "$hf/ggml-org/vllm-d3-lite-GGUF/resolve/0d544132bc35075d6346013f56454ea6dc19e640/vllm-d3-lite-Q8_0.gguf" 14e1d3ad398bdc245b5afe42e4e2a90e12b17fac699d3ab28c3b7632aaacc827
-          get "$d/gguf/kev.gguf" "$hf/ggml-org/Kev-0.8B-GGUF/resolve/9231cb757e3320120077e42e52371971968f008d/Kev-0.8B-Q8_0.gguf" 27278f34eb3273bceea4c053dc50dd61a5161da21a718c4aacdf8fd5830771d0
-          get "$d/gguf/d1-omni.gguf" "$hf/LiquidAI/d1-omni-600M-GGUF/resolve/8eb2d2a1c5404bba8a34a88bd8e159c242197d51/d1-omni-600M-Q8_0.gguf" cd94463f4cac9c700ec6750df8df005bb6846de410e159d1f5e985e1171693d3
           get "$d/llama.tgz" https://github.com/ggml-org/llama.cpp/releases/download/b13712/llama-b13712-bin-ubuntu-x64.tar.gz d3c9ba3865eb52b2eea80f84a3185cf6a2cb4b5a80c8909d43f5eda2368bfeec
           tar xzf "$d/llama.tgz" -C "$d/llamacpp"
-      - name: Run the judge cases on each model
+      - name: Try stricter prompts on d3-lite
         run: |
           set -euo pipefail
-          python3 -I scripts/judge-eval/judge-all.py --dir "$RUNNER_TEMP/eval" | tee "$RUNNER_TEMP/out.txt"
-          # One annotation per model, readable without downloading logs.
-          python3 -I - "$RUNNER_TEMP/out.txt" <<'PY'
-          import sys
-          for block in open(sys.argv[1]).read().split("===== ")[1:]:
-              name, _, body = block.strip().partition("\n")
-              text = body.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-              print(f"::notice title={name}::{text}")
-          PY
+          d="$RUNNER_TEMP/eval"
+          "$d/llamacpp/llama-b13712/llama-server" -m "$d/gguf/d3-lite.gguf" --host 127.0.0.1 --port 11440 \
+            -c 8192 -np 1 -b 2048 -ub 2048 --cache-ram 0 > "$RUNNER_TEMP/server.log" 2>&1 &
+          pid=$!
+          trap 'kill $pid' EXIT
+          for i in $(seq 120); do curl -sf http://127.0.0.1:11440/health >/dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:11440/health >/dev/null || { tail -20 "$RUNNER_TEMP/server.log"; exit 1; }
+          python3 -I scripts/judge-eval/sweep.py http://127.0.0.1:11440 d3-lite
