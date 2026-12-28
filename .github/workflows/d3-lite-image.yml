@@ -1,0 +1,100 @@
+name: d3-lite image
+
+# Builds examples/docker/Dockerfile.d3-lite, asks its server two questions, and on main publishes
+# it. Nothing in the image comes from marshal's source, so it is not part of a release: it runs
+# only when one of these two files changes, or by hand.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/d3-lite-image.yml
+      - examples/docker/Dockerfile.d3-lite
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/d3-lite-image.yml
+      - examples/docker/Dockerfile.d3-lite
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d3-lite-image-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/marshal-llama-d3-lite
+
+jobs:
+  d3-lite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Build llama-server with d3-lite
+        uses: docker/build-push-action@v6
+        with:
+          context: examples/docker
+          file: examples/docker/Dockerfile.d3-lite
+          load: true
+          tags: marshal-llama-d3-lite:ci
+      - name: Ask the model a question
+        run: |
+          set -euo pipefail
+          # The memory limit docs/kubernetes.md gives, and no capabilities, as in a locked-down pod.
+          docker run -d --name d3 --network host --memory 3g --cap-drop ALL \
+            --security-opt no-new-privileges marshal-llama-d3-lite:ci
+          trap 'docker logs d3 2>&1 | tail -n 20; docker rm -f d3 > /dev/null' EXIT
+          for _ in $(seq 1 120); do
+            curl -sf -o /dev/null http://127.0.0.1:11440/health && break
+            sleep 2
+          done
+          # The leak answer has to be right, not just well formed.
+          ask() {
+            jq -n --arg state "$2" '{model: "d3-lite", state: $state, questions: {
+              leak: {type: "noul", instructions: "Does this message contain a password, API key or other credential?"},
+              kind: {type: "choice", instructions: "What kind of message is this?",
+                     criteria: {personal: "A personal message", work: "A work message", security: "A security alert"}}}}' \
+              | curl -sS --fail-with-body -H 'content-type: application/json' --data @- \
+                  http://127.0.0.1:11440/v1/systemone \
+              | tee /dev/stderr \
+              | jq -e ".answers.leak.type == \"noul\" and (.answers.leak.noul $1)
+                       and .answers.kind.type == \"choice\" and (.answers.kind.choice | type) == \"string\"" > /dev/null
+            echo
+          }
+          ask '> 0.7' "Subject: VPN access
+
+          Hi, the new VPN password is Tr0ub4dor&3, please change it after first login."
+          ask '< 0.3' "Subject: Lunch on Friday?
+
+          Are you free for lunch on Friday? The usual place at 12:30."
+          docker stats --no-stream d3
+          # The image's own health check, which Docker and Compose go by.
+          for _ in $(seq 1 30); do
+            test "$(docker inspect d3 --format '{{.State.Health.Status}}')" = healthy && break
+            sleep 2
+          done
+          test "$(docker inspect d3 --format '{{.State.Health.Status}}')" = healthy
+      - name: Log in to the container registry
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The image that answered above, not a rebuild of it.
+      - name: Publish it
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          for tag in "sha-${GITHUB_SHA::7}" latest; do
+            docker tag marshal-llama-d3-lite:ci "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done

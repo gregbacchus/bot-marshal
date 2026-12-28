@@ -16,7 +16,6 @@ and the model is a separate set of files. Three more images carry them.
 | `ghcr.io/gregbacchus/marshal:<version>-ort` | marshal, ONNX Runtime 1.32 (CPU) | a model you supply, for example from an image volume |
 | `ghcr.io/gregbacchus/marshal:<version>-laya-q8` | marshal, ONNX Runtime, Laya's English checkpoint quantized to 8 bits | the simplest route |
 | `ghcr.io/gregbacchus/marshal-model-laya-q8:<version>` | the model files alone | an [image volume](#image-volume) beside the `-ort` image |
-| `ghcr.io/gregbacchus/marshal-llama-d3-lite:<version>` | llama.cpp's server with the d3-lite model, not marshal | a [container beside marshal](#d3-lite-beside-marshal) |
 
 All are built from [examples/docker/Dockerfile.decision](../examples/docker/Dockerfile.decision)
 on the same distroless base as the plain image (uid 65532, no shell), for `linux/amd64`. Their entrypoint
@@ -198,14 +197,18 @@ agents should reach it: the `-ort` image enables neither by itself.
 ### d3-lite beside marshal
 
 marshal's embedded models are Laya checkpoints only. d3-lite, another System One decision model,
-runs in llama.cpp's server instead, as a second container in marshal's pod. The image holds the
-model, so nothing is downloaded at startup. It listens on `127.0.0.1:11440` with no
+runs in llama.cpp's server instead, as a second container in marshal's pod.
+`ghcr.io/gregbacchus/marshal-llama-d3-lite` is that server with the model inside, built from
+[examples/docker/Dockerfile.d3-lite](../examples/docker/Dockerfile.d3-lite), so nothing is
+downloaded at startup. It is not part of marshal's releases: it is published when that file or
+[its workflow](../.github/workflows/d3-lite-image.yml) changes, tagged `latest` and
+`sha-<commit>`. It listens on `127.0.0.1:11440` with no
 authentication, so only the pod can reach it.
 
 ```yaml
       containers:
         - name: llama-server
-          image: ghcr.io/gregbacchus/marshal-llama-d3-lite:<version>
+          image: ghcr.io/gregbacchus/marshal-llama-d3-lite:sha-<commit>
           # exec, not httpGet: the kubelet cannot reach a server that listens on loopback.
           startupProbe:
             exec: { command: ["curl", "-sf", "http://127.0.0.1:11440/health"] }
@@ -307,7 +310,8 @@ password must score above 0.7 that it holds a credential, and one about lunch be
 check that the model works, not a measure of its accuracy; measure it on your own mail with
 `scripts/decision-eval.py` before relying on it.
 
-A second job builds the d3-lite image and asks its server the same two questions.
+The [d3-lite image](../.github/workflows/d3-lite-image.yml) workflow asks that image's server the same two
+questions.
 
 The 8-bit model needs a CPU it computes correctly on: see
 [Memory and speed](configuration/decision-models.md#memory-and-speed) for why its weights use 7

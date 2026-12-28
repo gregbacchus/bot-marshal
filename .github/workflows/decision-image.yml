@@ -3,8 +3,6 @@ name: Decision image
 # Builds examples/docker/Dockerfile.decision end to end (Laya's real checkpoint, exported and
 # quantized) and asks the model in the image a question through marshal. It pushes nothing;
 # release.yml publishes the images.
-#
-# The second job does the same for examples/docker/Dockerfile.d3-lite, asking its server directly.
 
 on:
   pull_request:
@@ -13,7 +11,6 @@ on:
       - .github/workflows/decision-image.yml
       - crates/marshal-config/**
       - crates/marshal-decide/**
-      - examples/docker/Dockerfile.d3-lite
       - examples/docker/Dockerfile.decision
       - scripts/quantize-decision-model.py
   workflow_dispatch:
@@ -126,57 +123,3 @@ jobs:
           docker stats --no-stream marshal
           docker logs marshal 2>&1 | tail -n 5
           docker rm -f marshal > /dev/null
-
-  d3-lite:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@v3
-      - name: Build llama-server with d3-lite
-        uses: docker/build-push-action@v6
-        with:
-          context: examples/docker
-          file: examples/docker/Dockerfile.d3-lite
-          load: true
-          tags: marshal-llama-d3-lite:ci
-      - name: Ask the model a question
-        run: |
-          set -euo pipefail
-          docker image inspect marshal-llama-d3-lite:ci --format '{{json .Config}}'
-          # The memory limit docs/kubernetes.md gives, and no capabilities, as in a locked-down pod.
-          docker run -d --name d3 --network host --memory 3g --cap-drop ALL \
-            --security-opt no-new-privileges marshal-llama-d3-lite:ci
-          trap 'docker logs d3 2>&1 | tail -n 20; docker rm -f d3 > /dev/null' EXIT
-          for _ in $(seq 1 120); do
-            curl -sf -o /dev/null http://127.0.0.1:11440/health && break
-            sleep 2
-          done
-          # As in the job above: the leak answer has to be right, not just well formed.
-          ask() {
-            jq -n --arg state "$2" '{model: "d3-lite", state: $state, questions: {
-              leak: {type: "noul", instructions: "Does this message contain a password, API key or other credential?"},
-              kind: {type: "choice", instructions: "What kind of message is this?",
-                     criteria: {personal: "A personal message", work: "A work message", security: "A security alert"}}}}' \
-              | curl -sS --fail-with-body -H 'content-type: application/json' --data @- \
-                  http://127.0.0.1:11440/v1/systemone \
-              | tee /dev/stderr \
-              | jq -e ".answers.leak.type == \"noul\" and (.answers.leak.noul $1)
-                       and .answers.kind.type == \"choice\" and (.answers.kind.choice | type) == \"string\"" > /dev/null
-            echo
-          }
-          ask '> 0.7' "Subject: VPN access
-
-          Hi, the new VPN password is Tr0ub4dor&3, please change it after first login."
-          ask '< 0.3' "Subject: Lunch on Friday?
-
-          Are you free for lunch on Friday? The usual place at 12:30."
-          docker stats --no-stream d3
-          # The image's own health check, which Docker and Compose go by.
-          for _ in $(seq 1 30); do
-            test "$(docker inspect d3 --format '{{.State.Health.Status}}')" = healthy && break
-            sleep 2
-          done
-          test "$(docker inspect d3 --format '{{.State.Health.Status}}')" = healthy

@@ -411,7 +411,6 @@ jobs:
       REGISTRY: ghcr.io
       IMAGE_NAME: ${{ github.repository_owner }}/marshal
       MODEL_IMAGE_NAME: ${{ github.repository_owner }}/marshal-model-laya-q8
-      D3_LITE_IMAGE_NAME: ${{ github.repository_owner }}/marshal-llama-d3-lite
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
@@ -478,16 +477,6 @@ jobs:
           docker cp "$id:/opt/bot-marshal/models/laya-q8.yaml" laya-q8.yaml
           docker rm "$id" > /dev/null
           gh release upload "${{ needs.plan.outputs.tag }}" laya-q8.yaml --repo "$GITHUB_REPOSITORY"
-      # Not a marshal build: llama-server with d3-lite inside, to run beside marshal.
-      - name: Build and push llama-server with d3-lite
-        uses: docker/build-push-action@v6
-        with:
-          context: examples/docker
-          file: examples/docker/Dockerfile.d3-lite
-          push: true
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.D3_LITE_IMAGE_NAME }}:${{ steps.version.outputs.version }}
-            ${{ env.REGISTRY }}/${{ env.D3_LITE_IMAGE_NAME }}:latest
 
   announce:
     needs:
