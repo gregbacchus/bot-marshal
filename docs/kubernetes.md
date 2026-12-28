@@ -16,6 +16,7 @@ and the model is a separate set of files. Three more images carry them.
 | `ghcr.io/gregbacchus/marshal:<version>-ort` | marshal, ONNX Runtime 1.32 (CPU) | a model you supply, for example from an image volume |
 | `ghcr.io/gregbacchus/marshal:<version>-laya-q8` | marshal, ONNX Runtime, Laya's English checkpoint quantized to 8 bits | the simplest route |
 | `ghcr.io/gregbacchus/marshal-model-laya-q8:<version>` | the model files alone | an [image volume](#image-volume) beside the `-ort` image |
+| `ghcr.io/gregbacchus/marshal-llama-d3-lite:<version>` | llama.cpp's server with the d3-lite model, not marshal | a [container beside marshal](#d3-lite-beside-marshal) |
 
 All are built from [examples/docker/Dockerfile.decision](../examples/docker/Dockerfile.decision)
 on the same distroless base as the plain image (uid 65532, no shell), for `linux/amd64`. Their entrypoint
@@ -194,6 +195,69 @@ The model image holds `laya-q8.yaml` at its root, beside the files; marshal neve
 its configuration does not list. Add its entry under `decision.models`, and `decision.serve` if
 agents should reach it: the `-ort` image enables neither by itself.
 
+### d3-lite beside marshal
+
+marshal's embedded models are Laya checkpoints only. d3-lite, another System One decision model,
+runs in llama.cpp's server instead, as a second container in marshal's pod. The image holds the
+model, so nothing is downloaded at startup. It listens on `127.0.0.1:11440` with no
+authentication, so only the pod can reach it.
+
+```yaml
+      containers:
+        - name: llama-server
+          image: ghcr.io/gregbacchus/marshal-llama-d3-lite:<version>
+          # exec, not httpGet: the kubelet cannot reach a server that listens on loopback.
+          startupProbe:
+            exec: { command: ["curl", "-sf", "http://127.0.0.1:11440/health"] }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            exec: { command: ["curl", "-sf", "http://127.0.0.1:11440/health"] }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 500m, memory: 2560Mi }
+            limits: { cpu: "4", memory: 3Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+```
+
+A pod is unready while any of its containers is, so with this one restarting, a Service stops
+sending agents to marshal too. Set `publishNotReadyAddresses: true` on marshal's Service to keep
+them connected; decisions that need the model then fail as configured until it is back.
+
+Point marshal at it with the `system_one` dialect, in a judge layer
+([Judge dialects](configuration/decision-apis.md#judge-dialects)) or a mail classifier
+([Mail](configuration/mail.md)). This judge fragment goes in a profile:
+
+```yaml
+default_action: deny
+policy:
+  - layer: judge
+    provider:
+      dialect: system_one
+      base_url: http://127.0.0.1:11440
+      model: d3-lite
+      min_confidence: 0.9
+    scope: [{ host: "*.org", methods: ["GET", "HEAD"] }]
+    prompt: "Allow only GET and HEAD requests to the official domain of a well-known software project, standards body or package registry. Deny everything else, including any host you do not recognise."
+    timeout: 30s
+    on_error: deny
+    on_timeout: deny
+```
+
+Do not let the judge be the only protection: in testing, a `min_confidence` high enough to refuse
+every risky request also refused about half of the harmless reads, or more. For mail, measure it on your own messages with
+`scripts/decision-eval.py` first, and give the classifier a `timeout` well above its 10 s
+default. The server answers one request at a time.
+
+On a GitHub runner with 4 CPUs, the server used 2.36 GB after twenty judge requests and twenty
+4000-character mail chunks, about half of it the model file in the page cache. The slowest mail
+chunk took 9.9 s.
+
 ### Startup, threads and memory
 
 marshal hashes every model file and loads the model before any listener opens, so give the pod a
@@ -242,6 +306,8 @@ with the real checkpoint and asks it two requests, directly and through the prox
 password must score above 0.7 that it holds a credential, and one about lunch below 0.3. That is a
 check that the model works, not a measure of its accuracy; measure it on your own mail with
 `scripts/decision-eval.py` before relying on it.
+
+A second job builds the d3-lite image and asks its server the same two questions.
 
 The 8-bit model needs a CPU it computes correctly on: see
 [Memory and speed](configuration/decision-models.md#memory-and-speed) for why its weights use 7
