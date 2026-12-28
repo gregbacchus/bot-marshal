@@ -25,7 +25,7 @@ jobs:
           docker cp extract:/models/model.gguf "$RUNNER_TEMP/model.gguf"
           docker rm extract >/dev/null
           model=$(stat -c %s "$RUNNER_TEMP/model.gguf")
-          packed=$(gzip -c < "$RUNNER_TEMP/model.gguf" | wc -c)
+          packed=$(cat "$RUNNER_TEMP/model.gguf" | gzip -c | wc -c)
           echo "::notice title=sizes::base image $(layers "$base") bytes unpacked, with model $(layers llama-d3-lite) bytes unpacked, model file ${model} bytes, model gzipped ${packed} bytes"
           # Empty the page cache, so that the model's pages are charged to the container.
           sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
