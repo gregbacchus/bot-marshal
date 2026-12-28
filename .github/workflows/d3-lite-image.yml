@@ -1,7 +1,7 @@
 name: d3-lite image
 
-# Builds examples/docker/Dockerfile.d3-lite, asks its server two questions, has a released marshal
-# use it as a judge, and on main publishes it. Nothing in the image comes from marshal's source, so it is not part of a release: it runs
+# Builds examples/docker/Dockerfile.d3-lite, asks its server two questions, has marshal, built from
+# this tree, use it as a judge, and on main publishes it. Nothing in the image comes from marshal's source, so it is not part of a release: it runs
 # only when one of these two files changes, or by hand.
 
 on:
@@ -25,13 +25,11 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/marshal-llama-d3-lite
-  # marshal 0.16.0, whose judge the image's answers have to satisfy.
-  MARSHAL: ghcr.io/gregbacchus/marshal@sha256:73fbbb30778f3884f8f2237d238a20e54ce3e558b41e0f0ea9838c6245085e9d
 
 jobs:
   d3-lite:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
@@ -47,6 +45,15 @@ jobs:
           file: examples/docker/Dockerfile.d3-lite
           load: true
           tags: marshal-llama-d3-lite:ci
+      - name: Build marshal, to use the model as its judge
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: examples/docker/Dockerfile.distroless
+          load: true
+          tags: marshal:ci
+          cache-from: type=gha,scope=d3-lite-marshal
+          cache-to: type=gha,scope=d3-lite-marshal,mode=max
       - name: Ask the model a question
         run: |
           set -euo pipefail
@@ -106,9 +113,9 @@ jobs:
           # The image runs as uid 65532; let it write the CA, then read everything.
           chmod a+rwx t/ca
           chmod a+r t/marshal.yaml
-          docker run --rm -v "$PWD/t:/t" "$MARSHAL" --config /t/marshal.yaml ca init > /dev/null
+          docker run --rm -v "$PWD/t:/t" marshal:ci --config /t/marshal.yaml ca init > /dev/null
           docker run -d --name marshal --network host -e MARSHAL_LOG_SINK=stdout -v "$PWD/t:/t:ro" \
-            "$MARSHAL" --config /t/marshal.yaml serve
+            marshal:ci --config /t/marshal.yaml serve
           for _ in $(seq 1 30); do
             curl -s -o /dev/null http://127.0.0.1:18080 && break
             sleep 1
