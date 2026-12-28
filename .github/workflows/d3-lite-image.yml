@@ -1,7 +1,7 @@
 name: d3-lite image
 
-# Builds examples/docker/Dockerfile.d3-lite, asks its server two questions, and on main publishes
-# it. Nothing in the image comes from marshal's source, so it is not part of a release: it runs
+# Builds examples/docker/Dockerfile.d3-lite, asks its server two questions, has a released marshal
+# use it as a judge, and on main publishes it. Nothing in the image comes from marshal's source, so it is not part of a release: it runs
 # only when one of these two files changes, or by hand.
 
 on:
@@ -25,6 +25,8 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/marshal-llama-d3-lite
+  # marshal 0.16.0, whose judge the image's answers have to satisfy.
+  MARSHAL: ghcr.io/gregbacchus/marshal@sha256:73fbbb30778f3884f8f2237d238a20e54ce3e558b41e0f0ea9838c6245085e9d
 
 jobs:
   d3-lite:
@@ -51,7 +53,7 @@ jobs:
           # The memory limit docs/kubernetes.md gives, and no capabilities, as in a locked-down pod.
           docker run -d --name d3 --network host --memory 3g --cap-drop ALL \
             --security-opt no-new-privileges marshal-llama-d3-lite:ci
-          trap 'docker logs d3 2>&1 | tail -n 20; docker rm -f d3 > /dev/null' EXIT
+          trap 'docker logs d3 2>&1 | tail -n 20; docker logs marshal 2>&1 | tail -n 20; docker rm -f d3 marshal > /dev/null' EXIT
           for _ in $(seq 1 120); do
             curl -sf -o /dev/null http://127.0.0.1:11440/health && break
             sleep 2
@@ -76,6 +78,45 @@ jobs:
 
           Are you free for lunch on Friday? The usual place at 12:30."
           docker stats --no-stream d3
+          # marshal accepts a judge answer only with its exact choices and probabilities. With no
+          # minimum confidence, a refusal by the judge layer shows that it accepted this one.
+          mkdir -p t/ca
+          {
+            echo 'listeners:'
+            echo '  explicit:'
+            echo '    listen: "127.0.0.1:18080"'
+            echo 'tls:'
+            echo '  ca_cert: /t/ca/ca.crt'
+            echo '  ca_key: /t/ca/ca.key'
+            echo 'profile:'
+            echo '  default_action: deny'
+            echo '  policy:'
+            echo '    - layer: judge'
+            echo '      provider:'
+            echo '        dialect: system_one'
+            echo '        base_url: http://127.0.0.1:11440'
+            echo '        model: d3-lite'
+            echo '        min_confidence: 0.0'
+            echo '      scope: [{ host: "*.example.org" }]'
+            echo '      prompt: "Allow only GET and HEAD requests. Deny everything else."'
+            echo '      timeout: 60s'
+            echo '      on_error: deny'
+            echo '      on_timeout: deny'
+          } > t/marshal.yaml
+          # The image runs as uid 65532; let it write the CA, then read everything.
+          chmod a+rwx t/ca
+          chmod a+r t/marshal.yaml
+          docker run --rm -v "$PWD/t:/t" "$MARSHAL" --config /t/marshal.yaml ca init > /dev/null
+          docker run -d --name marshal --network host -e MARSHAL_LOG_SINK=stdout -v "$PWD/t:/t:ro" \
+            "$MARSHAL" --config /t/marshal.yaml serve
+          for _ in $(seq 1 30); do
+            curl -s -o /dev/null http://127.0.0.1:18080 && break
+            sleep 1
+          done
+          curl -sS -x http://127.0.0.1:18080 -X POST -d x=1 http://docs.example.org/ \
+            | tee /dev/stderr \
+            | jq -e '.reason.code == "judge_denied"
+                     and (.reason.message | startswith("native decision selected deny"))' > /dev/null
           # The image's own health check, which Docker and Compose go by.
           for _ in $(seq 1 30); do
             test "$(docker inspect d3 --format '{{.State.Health.Status}}')" = healthy && break
