@@ -38,13 +38,8 @@ pub async fn send(
     endpoint: &Endpoint,
     tls_config: &Arc<rustls::ClientConfig>,
     guard: Option<&UpstreamGuard>,
-    mut req: Request<ClientBody>,
+    req: Request<ClientBody>,
 ) -> Result<(StatusCode, Bytes), HttpError> {
-    // This connects to the server itself, not to a proxy, so the request line carries the path
-    // and query alone. llama.cpp's server, among others, answers 404 to a whole URL.
-    if let Some(path) = req.uri().path_and_query().cloned() {
-        *req.uri_mut() = path.into();
-    }
     let conn = endpoint.connect(tls_config, guard).await?;
     let (mut sender, conn) =
         hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(conn)).await?;
@@ -167,7 +162,8 @@ pub fn json_post_request(
     let bytes = serde_json::to_vec(&body).expect("a serde_json::Value serialises");
     let mut builder = Request::builder()
         .method("POST")
-        .uri(endpoint.uri(path))
+        // The path alone, not the whole URL: llama.cpp's server answers 404 to the absolute form.
+        .uri(path)
         .header("host", endpoint.host_header())
         .header("content-type", "application/json");
     for (name, value) in extra_headers {
