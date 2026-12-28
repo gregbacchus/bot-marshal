@@ -174,3 +174,9 @@ jobs:
 
           Are you free for lunch on Friday? The usual place at 12:30."
           docker stats --no-stream d3
+          # The image's own health check, which Docker and Compose go by.
+          for _ in $(seq 1 30); do
+            test "$(docker inspect d3 --format '{{.State.Health.Status}}')" = healthy && break
+            sleep 2
+          done
+          test "$(docker inspect d3 --format '{{.State.Health.Status}}')" = healthy

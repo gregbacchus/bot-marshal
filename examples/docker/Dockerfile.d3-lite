@@ -28,6 +28,11 @@ ADD --checksum=sha256:14e1d3ad398bdc245b5afe42e4e2a90e12b17fac699d3ab28c3b7632aa
 
 USER 65532:65532
 
+# The base image checks port 8080; Docker and Compose would call this one unhealthy for good.
+# Kubernetes ignores this and uses the pod's probes.
+HEALTHCHECK --interval=10s --start-period=2m \
+    CMD ["curl", "-sf", "http://127.0.0.1:11440/health"]
+
 # Loopback only: the server has no authentication, and marshal shares the pod's network.
 # -b/-ub: the whole prompt has to fit one batch, or a long mail is refused.
 CMD ["-m", "/models/d3-lite.gguf", "--host", "127.0.0.1", "--port", "11440", \
