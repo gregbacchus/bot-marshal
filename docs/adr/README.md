@@ -60,6 +60,7 @@ later, so a future change is made knowingly rather than by accident.
 | [0046](0046-mail-access-is-filtered-per-message-and-fails-closed.md) | Mail access is filtered per message by content, and fails closed | Proposed |
 | [0047](0047-embedded-decision-models-load-a-pinned-checkpoint-on-a-runtime-library.md) | Embedded decision models load a pinned, hashed checkpoint on an ONNX Runtime library named at startup | Partially superseded by 0048 |
 | [0048](0048-images-that-carry-a-model-enable-it-without-config.md) | An image that carries a decision model enables it without config | Proposed |
+| [0049](0049-releases-publish-no-image-with-an-embedded-model.md) | Releases publish no image that carries ONNX Runtime or a decision model | Proposed |
 
 ## Writing a new one
 

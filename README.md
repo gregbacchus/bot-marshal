@@ -111,7 +111,7 @@ Full documentation lives in **[docs/](docs/)**, published at
 crates/              sixteen crates; marshal-core holds the traits and depends on no other
 config/              a fuller example config, with profiles/, bundles/ and transforms/
 examples/docker/     compose: two explicit-proxy clients with source-address identity, and
-                     Dockerfile.decision, the images with ONNX Runtime and the decision model
+                     Dockerfile.d3-lite, a decision model server to run beside marshal
 examples/kubernetes/ marshal as a Deployment, with an agent pod and the network policy around it
 docs/                documentation, including architecture decision records
 scripts/             checks CI runs that aren't cargo's

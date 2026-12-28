@@ -32,9 +32,7 @@ Builds and tests must not take over the machine.
   `--test-threads` or the environment, unless asked.
 * Run cargo at low priority: `nice -n 19 cargo ...`. Cargo has no setting for this.
 * Run one build or test command at a time, not several in parallel or in the background.
-* The same limits apply to anything else heavy: cap `docker build`, and do not build
-  `examples/docker/Dockerfile.decision` locally (it exports and quantizes a large model) unless
-  asked. CI builds it.
+* The same limits apply to anything else heavy: cap `docker build`.
 
 ### Live verification
 
@@ -117,7 +115,7 @@ When you change something, update the matching page:
 | a management API endpoint or response shape | [docs/operations.md](docs/operations.md) |
 | capture modes, nftables, DNS, the upstream guard | [docs/capture.md](docs/capture.md) |
 | service layout, systemd, file permissions | [docs/production.md](docs/production.md) |
-| Kubernetes, and the images with ONNX Runtime and the model | [docs/kubernetes.md](docs/kubernetes.md) |
+| Kubernetes and the container images | [docs/kubernetes.md](docs/kubernetes.md) |
 | the request lifecycle, or an invariant above | [docs/concepts.md](docs/concepts.md) **and** this file |
 | a milestone completed, or a decision not to build something | [docs/roadmap.md](docs/roadmap.md) |
 | a decision that constrains future work (see below) | a new ADR in [docs/adr/](docs/adr/) |

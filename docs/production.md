@@ -216,8 +216,9 @@ The `config/` directory must contain at minimum `config.yaml` with `tls.ca_cert`
 `tls.ca_key`, `state_dir`, and a `profile:` block. See
 [examples/docker/](../examples/docker/) for a working starting point.
 
-For the embedded decision model, use the `-ort` or `-laya-q8` images instead, which add ONNX
-Runtime and the model; [Kubernetes](kubernetes.md#images) lists them.
+The published images have no ONNX Runtime. An
+[embedded decision model](configuration/decision-models.md) needs an image of your own; for a
+model in a container without one, see [d3-lite beside marshal](kubernetes.md#d3-lite-beside-marshal).
 
 The [source Dockerfile](../examples/docker/Dockerfile.distroless) builds with
 `rust:1-slim-trixie` to match the glibc version in the distroless runtime; both
