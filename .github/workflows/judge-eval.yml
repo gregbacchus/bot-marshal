@@ -8,6 +8,11 @@ permissions:
   contents: read
 jobs:
   judge:
+    name: judge (${{ matrix.shape }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shape: [current, host-path, host-only, url, request-line, http, sentence, owner-first, owner-only, owner-sentence]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -33,7 +38,9 @@ jobs:
           get "$d/gguf/d3-lite.gguf" "$hf/ggml-org/vllm-d3-lite-GGUF/resolve/0d544132bc35075d6346013f56454ea6dc19e640/vllm-d3-lite-Q8_0.gguf" 14e1d3ad398bdc245b5afe42e4e2a90e12b17fac699d3ab28c3b7632aaacc827
           get "$d/llama.tgz" https://github.com/ggml-org/llama.cpp/releases/download/b13712/llama-b13712-bin-ubuntu-x64.tar.gz d3c9ba3865eb52b2eea80f84a3185cf6a2cb4b5a80c8909d43f5eda2368bfeec
           tar xzf "$d/llama.tgz" -C "$d/llamacpp"
-      - name: Compare choice and noul questions on d3-lite
+      - name: Try one description of the request on d3-lite
+        env:
+          SHAPE: ${{ matrix.shape }}
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/eval"
@@ -43,4 +50,4 @@ jobs:
           trap 'kill $pid' EXIT
           for i in $(seq 120); do curl -sf http://127.0.0.1:11440/health >/dev/null && break; sleep 1; done
           curl -sf http://127.0.0.1:11440/health >/dev/null || { tail -20 "$RUNNER_TEMP/server.log"; exit 1; }
-          python3 -I scripts/judge-eval/sweep2.py http://127.0.0.1:11440 d3-lite
+          python3 -I scripts/judge-eval/sweep3.py http://127.0.0.1:11440 d3-lite "$SHAPE"
