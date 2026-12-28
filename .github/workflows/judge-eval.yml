@@ -1,5 +1,6 @@
 # Measures what the llama-server sidecar costs: image size, model size and memory, using the
-# same image, arguments and model as llm-sidecar.yaml. Runs only on the throwaway branch.
+# same base image, arguments and model
+# as llm-sidecar.yaml, built into one image by Dockerfile.d3-lite. Runs only on the throwaway branch.
 name: Judge model test
 on:
   push:
@@ -16,16 +17,19 @@ jobs:
       - name: Measure image, model and memory
         run: |
           set -euo pipefail
-          image=ghcr.io/ggml-org/llama.cpp:server@sha256:997afcc08f53e946733e60c3677171103c47cd0d588b68375f30eca3978a5647
-          m="$RUNNER_TEMP/model.gguf"
-          curl -sSfL --retry 3 -o "$m" https://huggingface.co/ggml-org/vllm-d3-lite-GGUF/resolve/0d544132bc35075d6346013f56454ea6dc19e640/vllm-d3-lite-Q8_0.gguf
-          echo "14e1d3ad398bdc245b5afe42e4e2a90e12b17fac699d3ab28c3b7632aaacc827  $m" | sha256sum -c -
-          chmod 644 "$m"
-          docker pull -q "$image"
-          img=$(docker image inspect "$image" --format '{{.Size}}')
-          echo "::notice title=sizes::image on disk ${img} bytes, model file $(stat -c %s "$m") bytes"
-          id=$(docker run -d --network host --memory 3g --cpus 4 -v "$m:/models/model.gguf:ro" "$image" \
-            -m /models/model.gguf --host 127.0.0.1 --port 11440 -c 8192 -np 1 -t 4 -b 2048 -ub 2048 --cache-ram 0)
+          docker build -q -f scripts/judge-eval/Dockerfile.d3-lite -t llama-d3-lite scripts/judge-eval
+          layers() { docker history --human=false --format '{{.Size}}' "$1" | awk '{s+=$1} END {printf "%d", s}'; }
+          base=ghcr.io/ggml-org/llama.cpp:server@sha256:997afcc08f53e946733e60c3677171103c47cd0d588b68375f30eca3978a5647
+          docker pull -q "$base"
+          docker create --name extract llama-d3-lite >/dev/null
+          docker cp extract:/models/model.gguf "$RUNNER_TEMP/model.gguf"
+          docker rm extract >/dev/null
+          model=$(stat -c %s "$RUNNER_TEMP/model.gguf")
+          packed=$(gzip -c "$RUNNER_TEMP/model.gguf" | wc -c)
+          echo "::notice title=sizes::base image $(layers "$base") bytes unpacked, with model $(layers llama-d3-lite) bytes unpacked, model file ${model} bytes, model gzipped ${packed} bytes"
+          # Empty the page cache, so that the model's pages are charged to the container.
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
+          id=$(docker run -d --network host --memory 3g --cpus 4 llama-d3-lite)
           trap 'docker logs "$id" 2>&1 | tail -20; docker rm -f "$id" >/dev/null' EXIT
           for i in $(seq 180); do curl -sf http://127.0.0.1:11440/health >/dev/null && break; sleep 1; done
           curl -sf http://127.0.0.1:11440/health >/dev/null

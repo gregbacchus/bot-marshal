@@ -1,0 +1,12 @@
+# syntax=docker/dockerfile:1
+#
+# llama-server with d3-lite inside the image, so nothing is downloaded at start-up.
+# Run it beside marshal in the same pod; marshal's code does not change.
+#
+#   docker build -f Dockerfile.d3-lite -t llama-d3-lite .
+FROM ghcr.io/ggml-org/llama.cpp:server@sha256:997afcc08f53e946733e60c3677171103c47cd0d588b68375f30eca3978a5647
+ADD --checksum=sha256:14e1d3ad398bdc245b5afe42e4e2a90e12b17fac699d3ab28c3b7632aaacc827 --chmod=444 \
+    https://huggingface.co/ggml-org/vllm-d3-lite-GGUF/resolve/0d544132bc35075d6346013f56454ea6dc19e640/vllm-d3-lite-Q8_0.gguf \
+    /models/model.gguf
+CMD ["-m", "/models/model.gguf", "--host", "127.0.0.1", "--port", "11440", \
+     "-c", "8192", "-np", "1", "-t", "4", "-b", "2048", "-ub", "2048", "--cache-ram", "0"]
