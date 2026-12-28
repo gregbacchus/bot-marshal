@@ -114,7 +114,8 @@ marshal's pod.
 downloaded at startup. It is not part of marshal's releases: it is published when that file or
 [its workflow](../.github/workflows/d3-lite-image.yml) changes, tagged `latest` and
 `sha-<commit>`. It listens on `127.0.0.1:11440` with no
-authentication, so only the pod can reach it.
+authentication, so only the pod can reach it. marshal 0.16.0 and earlier get a 404 from llama.cpp's
+server, so use a later release.
 
 ```yaml
       containers:
