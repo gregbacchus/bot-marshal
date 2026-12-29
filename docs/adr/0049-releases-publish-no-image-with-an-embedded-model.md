@@ -2,6 +2,8 @@
 
 * **Status:** Proposed
 * **Date:** 2026-12-28
+* **Supersedes:** [ADR-0047](0047-embedded-decision-models-load-a-pinned-checkpoint-on-a-runtime-library.md),
+  only its note that releases publish images with a model
 
 ## Context
 
