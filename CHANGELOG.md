@@ -2,6 +2,25 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.17.0](https://github.com/gregbacchus/bot-marshal/compare/e2d3f63141c2b68c2ba2507473f96090bc7b3a23..v0.17.0) - 2026-12-29
+#### Features
+- (**docker**) publish a llama-server image with the d3-lite model - ([e2d3f63](https://github.com/gregbacchus/bot-marshal/commit/e2d3f63141c2b68c2ba2507473f96090bc7b3a23)) - Claude, Claude
+#### Bug Fixes
+- (**docker**) check the d3-lite image's health on the port it listens on - ([5f3c062](https://github.com/gregbacchus/bot-marshal/commit/5f3c0626786cfbf18899b99c03278f18d5ed3301)) - Claude, Claude
+- (**http**) keep the absolute form for token requests - ([ac3e837](https://github.com/gregbacchus/bot-marshal/commit/ac3e8374aaaafe2ec5233f26c31dd2987763b634)) - Claude, Claude
+- (**http**) send an origin server the path alone, not the whole URL - ([6f570ca](https://github.com/gregbacchus/bot-marshal/commit/6f570ca055a4658314aad4aec683378b3647cae1)) - Claude, Claude
+#### Documentation
+- (**adr**) record that ADR-0049 supersedes part of ADR-0047 - ([2ce00f4](https://github.com/gregbacchus/bot-marshal/commit/2ce00f4ab8835696643a682cfcde05e3fd902ccc)) - Claude, Claude
+#### Continuous Integration
+- build marshal for the d3-lite image's judge check - ([07f15f1](https://github.com/gregbacchus/bot-marshal/commit/07f15f1bb533a6ea102e9016db39dd4af709fb16)) - Claude, Claude
+- have a released marshal use the d3-lite image as a judge before publishing - ([b65584e](https://github.com/gregbacchus/bot-marshal/commit/b65584e4e80baf7ebc69fe8dfba4a275f163079e)) - Claude, Claude
+- ![BREAKING](https://img.shields.io/badge/BREAKING-red) stop publishing the images with ONNX Runtime and Laya - ([6843eaa](https://github.com/gregbacchus/bot-marshal/commit/6843eaaf7ee2e975734cb69a11023495008e98fc)) - Claude, Claude
+- build the d3-lite image only when its own files change - ([53c3f28](https://github.com/gregbacchus/bot-marshal/commit/53c3f2860f887eeea2ca9571bc835984f3426e51)) - Claude, Claude
+#### Miscellaneous Chores
+- (**deps**) weekly update (4 packages, 0 actions) - ([0cd9953](https://github.com/gregbacchus/bot-marshal/commit/0cd99530b758d08a01440ff677ce369c9549a448)) - hermes-bot
+
+- - -
+
 ## [v0.16.0](https://github.com/gregbacchus/bot-marshal/compare/94ca76c3e9d9a716e69ca2e9b16f55672c680382..v0.16.0) - 2026-12-25
 #### Features
 - (**decide**) enable the bundled decision model in the laya-q8 image without config - ([94ca76c](https://github.com/gregbacchus/bot-marshal/commit/94ca76c3e9d9a716e69ca2e9b16f55672c680382)) - Greg Bacchus, Claude Sonnet 5.6
