@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1
+#
+# llama-server with the d3-lite decision model inside the image, to run beside marshal and serve
+# `/v1/systemone` to it over loopback. It is not marshal: marshal's embedded models are Laya
+# checkpoints only, so d3-lite runs in its own container. Nothing is downloaded at start-up.
+#
+#   docker build -f examples/docker/Dockerfile.d3-lite -t marshal-llama-d3-lite examples/docker
+#
+# Everything fetched is pinned: the llama.cpp server image by digest, the model by Hugging Face
+# commit and SHA-256, and the model's licence text by SHA-256.
+#
+# docs/kubernetes.md describes how to use it.
+
+FROM ghcr.io/ggml-org/llama.cpp:server@sha256:997afcc08f53e946733e60c3677171103c47cd0d588b68375f30eca3978a5647
+
+# Made first: ADD would otherwise create the directory with the file's own mode, which a non-root
+# user could not enter.
+RUN install -d -m 0755 /models \
+ && printf '%s\n' \
+      'd3-lite (vllm-sr/d3-lite), Apache License 2.0: see LICENSE beside this file.' \
+      'GGUF conversion: https://huggingface.co/ggml-org/vllm-d3-lite-GGUF' \
+      > /models/NOTICE
+ADD --checksum=sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 --chmod=444 \
+    https://www.apache.org/licenses/LICENSE-2.0.txt /models/LICENSE
+ADD --checksum=sha256:14e1d3ad398bdc245b5afe42e4e2a90e12b17fac699d3ab28c3b7632aaacc827 --chmod=444 \
+    https://huggingface.co/ggml-org/vllm-d3-lite-GGUF/resolve/0d544132bc35075d6346013f56454ea6dc19e640/vllm-d3-lite-Q8_0.gguf \
+    /models/d3-lite.gguf
+
+USER 65532:65532
+
+# The base image checks port 8080; Docker and Compose would call this one unhealthy for good.
+# Kubernetes ignores this and uses the pod's probes.
+HEALTHCHECK --interval=10s --start-period=2m \
+    CMD ["curl", "-sf", "http://127.0.0.1:11440/health"]
+
+# Loopback only: the server has no authentication, and marshal shares the pod's network.
+# -b/-ub: the whole prompt has to fit one batch, or a long mail is refused.
+CMD ["-m", "/models/d3-lite.gguf", "--host", "127.0.0.1", "--port", "11440", \
+     "-c", "8192", "-np", "1", "-t", "4", "-b", "2048", "-ub", "2048", "--cache-ram", "0"]

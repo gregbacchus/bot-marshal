@@ -162,7 +162,8 @@ pub fn json_post_request(
     let bytes = serde_json::to_vec(&body).expect("a serde_json::Value serialises");
     let mut builder = Request::builder()
         .method("POST")
-        .uri(endpoint.uri(path))
+        // The path alone, not the whole URL: llama.cpp's server answers 404 to the absolute form.
+        .uri(path)
         .header("host", endpoint.host_header())
         .header("content-type", "application/json");
     for (name, value) in extra_headers {
@@ -191,6 +192,24 @@ mod tests {
 
     fn http_response(status: &str, body: &str) -> String {
         format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+    }
+
+    #[tokio::test]
+    async fn the_server_is_sent_the_path_alone() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 8192];
+            let n = tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await.unwrap();
+            stream.write_all(http_response("200 OK", "{}").as_bytes()).await.unwrap();
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        let endpoint = Endpoint { https: false, host: "127.0.0.1".into(), port };
+        let req = json_post_request(&endpoint, "/v1/systemone", &[], serde_json::json!({}));
+        post_json(&endpoint, &crate::tls::default_tls_config(), None, req).await.unwrap();
+        let request = seen.await.unwrap();
+        assert!(request.starts_with("POST /v1/systemone HTTP/1.1\r\n"), "{request}");
     }
 
     #[tokio::test]

@@ -21,55 +21,26 @@ documents. Treat the model as a second layer behind marshal's deterministic rule
 default threshold, and measure it on your own mail before trusting it (see
 [Measuring it](#measuring-it)). Everything that goes wrong still withholds the message.
 
-## In the `-laya-q8` image
+## An image that brings a model
 
-`ghcr.io/gregbacchus/marshal:<version>-laya-q8` needs no `decision:` block. The model is loaded
-as `laya-q8`, and agents reach it at `https://systemone.marshal.internal/v1/systemone`. As for
-any other host, their profile has to allow it:
+No published image carries a model. In one you build yourself, set `MARSHAL_DECISION_MODELS` to a
+file of `decision.models` entries, and every config loaded there gets them without a `decision:`
+block ([ADR-0048](../adr/0048-images-that-carry-a-model-enable-it-without-config.md)). Agents reach
+such a model at `https://systemone.marshal.internal/v1/systemone`, if their profile allows that
+host.
 
-```yaml
-profile:
-  default_action: deny
-  policy:
-    - layer: allowlist
-      allow: { domains: [systemone.marshal.internal] }
-      on_match: allow
-      on_miss: pass
-```
-
-Write only what you want to change:
-
-```yaml
-decision:
-  runtime:
-    threads: 2
-  models:
-    laya-q8:
-      concurrency: 2
-```
-
-* A `laya-q8` entry with neither `dir` nor `files` takes both from the image.
-* If `models` names only other models, the bundled one is not loaded. Add `laya-q8: {}` to have
-  both. An existing config that lists the image's model under another name therefore still loads
-  it once.
+* An entry in the config under a bundled name, with neither `dir` nor `files`, takes both from the
+  image.
+* If `models` names only other models, the bundled ones are not loaded.
 * Writing `serve` replaces the default, so keep `proxy_hosts` in it if agents should still reach
   the model. `serve: null` serves nothing.
-* To turn the bundled model off, run the container with `MARSHAL_DECISION_MODELS` set empty.
-
-The variable names a file of `decision.models` entries, and the image points it at
-`/opt/bot-marshal/models/laya-q8.yaml`
-([ADR-0048](../adr/0048-images-that-carry-a-model-enable-it-without-config.md)). The rest of
-this page is for running a model anywhere else.
+* To turn bundled models off, run with `MARSHAL_DECISION_MODELS` set empty.
 
 ## Getting the model
 
-The quickest way is an image that already has it: `ghcr.io/gregbacchus/marshal:<version>-laya-q8`
-carries ONNX Runtime and the 8-bit model, and `marshal-model-laya-q8:<version>` the model alone.
-[Kubernetes](../kubernetes.md#images) lists them and shows where their digests are.
-
-Otherwise, export it yourself. Laya is published as PyTorch weights. You export it to ONNX once,
-with Laya's own exporter, and optionally make an 8-bit copy. Python is needed for this step only;
-marshal itself runs no Python. In Nushell:
+Laya is published as PyTorch weights. You export it to ONNX once, with Laya's own exporter, and
+optionally make an 8-bit copy. Python is needed for this step only; marshal itself runs no Python.
+In Nushell:
 
 ```nu
 # Laya's repository at the commit marshal was built against, with its exporter's dependencies.

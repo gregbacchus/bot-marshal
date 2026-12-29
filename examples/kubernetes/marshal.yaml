@@ -51,7 +51,7 @@ spec:
       containers:
         - name: marshal
           # Pin a version.
-          image: ghcr.io/gregbacchus/marshal:laya-q8
+          image: ghcr.io/gregbacchus/marshal:latest
           args: ["--config", "/etc/bot-marshal/config.yaml", "serve"]
           env:
             - name: MARSHAL_LOG_SINK
@@ -65,7 +65,6 @@ spec:
             - { name: agent, containerPort: 8081 }
             - { name: management, containerPort: 9092 }
           startupProbe:
-            # The model is hashed and loaded before anything listens.
             httpGet: { path: /v1/healthz, port: management }
             periodSeconds: 5
             failureThreshold: 60
@@ -76,10 +75,8 @@ spec:
             tcpSocket: { port: agent }
             periodSeconds: 10
           resources:
-            # The 8-bit Laya model takes about 0.5 to 0.8 GiB while it answers (measured with
-            # stand-in weights of the same size); the rest is headroom for marshal itself.
-            requests: { cpu: "1", memory: 1Gi }
-            limits: { cpu: "2", memory: 2Gi }
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
