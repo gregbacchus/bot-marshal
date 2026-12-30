@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.18.0](https://github.com/gregbacchus/bot-marshal/compare/9638dff91a7ac956d116ed8483eb9ef082891acf..v0.18.0) - 2026-12-30
+#### Features
+- (**judge**) log a decision model's scores and confidence as fields - ([9638dff](https://github.com/gregbacchus/bot-marshal/commit/9638dff91a7ac956d116ed8483eb9ef082891acf)) - test, Claude Sonnet 5.6
+
+- - -
+
 ## [v0.17.0](https://github.com/gregbacchus/bot-marshal/compare/e2d3f63141c2b68c2ba2507473f96090bc7b3a23..v0.17.0) - 2026-12-29
 #### Features
 - (**docker**) publish a llama-server image with the d3-lite model - ([e2d3f63](https://github.com/gregbacchus/bot-marshal/commit/e2d3f63141c2b68c2ba2507473f96090bc7b3a23)) - Claude, Claude
