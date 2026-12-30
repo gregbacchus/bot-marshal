@@ -123,7 +123,7 @@ jobs:
           curl -sS -x http://127.0.0.1:18080 -X POST -d x=1 http://docs.example.org/ \
             | tee /dev/stderr \
             | jq -e '.reason.code == "judge_denied"
-                     and (.reason.message | startswith("native decision selected deny"))' > /dev/null
+                     and (.reason.message | startswith("model says deny"))' > /dev/null
           # The image's own health check, which Docker and Compose go by.
           for _ in $(seq 1 30); do
             test "$(docker inspect d3 --format '{{.State.Health.Status}}')" = healthy && break

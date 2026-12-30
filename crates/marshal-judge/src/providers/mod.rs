@@ -61,6 +61,10 @@ pub enum Decision {
 pub struct JudgeVerdict {
     pub decision: Decision,
     pub reason: String,
+    /// A decision model's numbers, for the log. Only marshal sets it: a chat model's reply is
+    /// never read into it.
+    #[serde(skip)]
+    pub data: Option<serde_json::Value>,
 }
 
 #[derive(Debug, thiserror::Error)]

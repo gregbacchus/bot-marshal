@@ -864,7 +864,7 @@ fn denial_response(
         "proxy": "bot-marshal",
         "identity": cx.identity.to_string(),
         "profile": cx.profile.to_string(),
-        "reason": reason,
+        "reason": reason.for_agent(),
     });
     let bytes = Bytes::from(serde_json::to_vec_pretty(&body).unwrap_or_default());
 

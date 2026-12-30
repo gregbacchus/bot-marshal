@@ -162,13 +162,21 @@ fn parse_verdict(response: Value, min_confidence: f64) -> Result<JudgeVerdict, P
         return Err(invalid());
     }
     let decision = if parsed.confidence < min_confidence { Decision::Pass } else { parsed.choice };
-    Ok(JudgeVerdict {
-        decision,
-        reason: format!(
-            "native decision selected {selected} with confidence {:.6}; required {min_confidence:.6}",
-            parsed.confidence
-        ),
-    })
+    // Words only: the numbers travel as data, so a log reader can filter on them.
+    let reason = if parsed.confidence < min_confidence {
+        format!("model unsure, leaning {selected}")
+    } else {
+        format!("model says {selected}")
+    };
+    let data = json!({
+        "choice": selected,
+        "allow": parsed.probabilities["allow"],
+        "deny": parsed.probabilities["deny"],
+        "pass": parsed.probabilities["pass"],
+        "confidence": parsed.confidence,
+        "min_confidence": min_confidence,
+    });
+    Ok(JudgeVerdict { data: Some(data), decision, reason })
 }
 
 #[cfg(test)]
@@ -179,6 +187,17 @@ mod tests {
         probabilities[choice] = json!(0.9);
         json!({"answers": {"verdict": {"type": "choice", "choice": choice, "confidence": confidence, "probabilities": probabilities}}})
     }
+    #[test]
+    fn every_score_is_reported_as_data() {
+        let verdict = parse_verdict(response("deny", 0.4), 0.9).unwrap();
+        assert_eq!(verdict.reason, "model unsure, leaning deny");
+        assert_eq!(
+            verdict.data.unwrap(),
+            json!({"choice": "deny", "allow": 0.05, "deny": 0.9, "pass": 0.05,
+                   "confidence": 0.4, "min_confidence": 0.9})
+        );
+    }
+
     #[test]
     fn native_choices_and_uncertainty_are_explicit() {
         for (choice, decision) in
