@@ -174,8 +174,19 @@ frequency means the cache is not holding —
 usually a provider that omits `expires_in`, which is never cached because treating a token with
 no stated lifetime as immortal would mean a revoked credential is never re-fetched.
 
-Native decision judge reasons summarize the chosen label, returned confidence and required
-threshold. They are not model-generated explanations. A low-confidence result records
+A request a native decision model answered for carries its numbers as separate fields, at
+`access` and `audit` alike:
+
+| field | meaning |
+|---|---|
+| `judge_choice` | the option it picked: `allow`, `deny` or `pass` |
+| `judge_allow`, `judge_deny`, `judge_pass` | its probability for each option |
+| `judge_confidence` | the model's own figure for how decisive that spread is |
+| `judge_min_confidence` | the configured threshold; below it nothing is decided |
+
+A refused agent is not sent them. In the audit file they are under `reason.data` when the judge
+decided, and `facts.judge` when it was unsure. Reasons are marshal's summaries, not
+model-generated explanations. A low-confidence result also records
 `judge.pass_reason` in evidence and proceeds to the next layer; see
 [Decision APIs](configuration/decision-apis.md#use-a-decision-model-as-the-judge).
 

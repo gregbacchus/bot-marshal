@@ -122,6 +122,19 @@ impl AuditSink for RequestTracingSink {
     async fn emit(&self, r: AuditRecord) {
         // The message is the only free-text field, and so the only one a secret could reach.
         let message = self.redactor.redact(&r.reason.message);
+        // A decision model's numbers, each its own field so logs can be filtered and charted on
+        // them. A verdict it reached carries them; one it was unsure of leaves them in the facts.
+        let judge = r
+            .reason
+            .data
+            .as_ref()
+            .filter(|_| r.reason.layer == "judge")
+            .or_else(|| r.facts.get("judge"));
+        let judge_choice = judge.and_then(|j| j["choice"].as_str());
+        let score = |name: &str| judge.and_then(|j| j[name].as_f64());
+        let (judge_allow, judge_deny, judge_pass) = (score("allow"), score("deny"), score("pass"));
+        let (judge_confidence, judge_min_confidence) =
+            (score("confidence"), score("min_confidence"));
         if self.detail == RequestDetail::Access {
             match r.action {
                 Action::Allow => tracing::info!(
@@ -132,6 +145,12 @@ impl AuditSink for RequestTracingSink {
                     method = %r.method,
                     layer = %r.reason.layer,
                     duration_ms = r.duration_ms,
+                    judge_choice,
+                    judge_allow,
+                    judge_deny,
+                    judge_pass,
+                    judge_confidence,
+                    judge_min_confidence,
                     "allow"
                 ),
                 Action::Deny => tracing::warn!(
@@ -142,6 +161,12 @@ impl AuditSink for RequestTracingSink {
                     method = %r.method,
                     layer = %r.reason.layer,
                     code = %r.reason.code,
+                    judge_choice,
+                    judge_allow,
+                    judge_deny,
+                    judge_pass,
+                    judge_confidence,
+                    judge_min_confidence,
                     "deny: {message}",
                 ),
             }
@@ -174,6 +199,12 @@ impl AuditSink for RequestTracingSink {
                 trail = %trail,
                 facts = %facts,
                 flags = %flags,
+                judge_choice,
+                judge_allow,
+                judge_deny,
+                judge_pass,
+                judge_confidence,
+                judge_min_confidence,
                 "allow"
             ),
             Action::Deny => tracing::warn!(
@@ -195,6 +226,12 @@ impl AuditSink for RequestTracingSink {
                 trail = %trail,
                 facts = %facts,
                 flags = %flags,
+                judge_choice,
+                judge_allow,
+                judge_deny,
+                judge_pass,
+                judge_confidence,
+                judge_min_confidence,
                 "deny: {message}",
             ),
         }

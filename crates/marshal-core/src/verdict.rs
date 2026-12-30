@@ -57,6 +57,10 @@ pub struct Reason {
     /// Whether this verdict came from a cache rather than a fresh evaluation.
     #[serde(default)]
     pub cached: bool,
+    /// Values behind the verdict that a reader may want to filter or chart, such as a decision
+    /// model's scores. Never shown to the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
 }
 
 impl Reason {
@@ -71,12 +75,19 @@ impl Reason {
             message: message.into(),
             rule: None,
             cached: false,
+            data: None,
         }
     }
 
     pub fn with_rule(mut self, rule: impl Into<String>) -> Self {
         self.rule = Some(rule.into());
         self
+    }
+
+    /// This reason as the refused agent is told it. A model's scores would tell it how close a
+    /// request came to passing, so they stay in the logs.
+    pub fn for_agent(&self) -> Self {
+        Self { data: None, ..self.clone() }
     }
 
     pub fn cached(mut self) -> Self {

@@ -224,7 +224,7 @@ where
         "proxy": "bot-marshal",
         "identity": identity,
         "profile": profile,
-        "reason": reason,
+        "reason": reason.for_agent(),
     });
     let body = serde_json::to_vec_pretty(&body).unwrap_or_else(|_| b"{}".to_vec());
 

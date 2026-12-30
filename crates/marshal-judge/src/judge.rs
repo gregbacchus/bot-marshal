@@ -79,6 +79,7 @@ impl Judge {
             },
             verdict.reason.clone(),
         );
+        reason.data.clone_from(&verdict.data);
         if cached {
             reason = reason.cached();
         }
@@ -90,6 +91,9 @@ impl Judge {
                 // Not part of Verdict::Pass's terminal Reason — Pass carries none — so the
                 // model's own reasoning is recorded here instead, for the audit trail.
                 ev.record("judge.pass_reason", verdict.reason.clone());
+                if let Some(data) = &verdict.data {
+                    ev.record("judge", data.clone());
+                }
                 Verdict::Pass(ev)
             }
         }
@@ -220,6 +224,7 @@ mod tests {
         fn allow() -> Self {
             Self {
                 verdict: std::sync::Mutex::new(Ok(JudgeVerdict {
+                    data: None,
                     decision: Decision::Allow,
                     reason: "looks fine".into(),
                 })),

@@ -85,7 +85,8 @@ is `pass`, **not deny**: later layers and `default_action` decide. Keep `default
 when uncertainty must refuse the request. Cache, scope, concurrency, timeout and circuit
 breaker behave as for other [judge providers](policy-layers.md#judge).
 
-The audit reason reports the native choice, returned confidence and configured threshold;
+The log reports the native choice, every option's probability, the returned confidence and the
+configured threshold, each as its own [field](../observability.md);
 it is a marshal-generated summary, not a model-generated rationale. HTTP error bodies from
 these services are omitted from judge diagnostics because they may echo credentials or data.
 
